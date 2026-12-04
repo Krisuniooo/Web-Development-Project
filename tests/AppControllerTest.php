@@ -25,22 +25,45 @@ final class AppControllerTest extends TestCase
         ]));
     }
 
-    public function testWithoutSecFetchSiteTheOriginMustBeThisHost(): void
+    public function testWithoutSecFetchSiteTheOriginMustMatchAppUrlIncludingScheme(): void
     {
-        $this->assertSame(true, self::isSameOrigin(['HTTP_ORIGIN' => 'https://chatwarden.example', 'HTTP_HOST' => 'chatwarden.example']));
-        $this->assertSame(false, self::isSameOrigin(['HTTP_ORIGIN' => 'https://evil.example', 'HTTP_HOST' => 'chatwarden.example']));
-        $this->assertSame(false, self::isSameOrigin(['HTTP_ORIGIN' => 'https://chatwarden.example.evil.example', 'HTTP_HOST' => 'chatwarden.example']));
+        $appUrl = 'https://chatwarden.example';
+
+        $this->assertSame(true, self::isSameOrigin(['HTTP_ORIGIN' => 'https://chatwarden.example'], $appUrl));
+        $this->assertSame(true, self::isSameOrigin(['HTTP_ORIGIN' => 'https://chatwarden.example'], 'https://chatwarden.example:443/app'));
+        $this->assertSame(true, self::isSameOrigin(['HTTP_ORIGIN' => 'http://localhost:8080'], 'http://localhost:8080'));
+        // plain HTTP must not match an HTTPS site, and a forged Host header must not override APP_URL
+        $this->assertSame(false, self::isSameOrigin(['HTTP_ORIGIN' => 'http://chatwarden.example'], $appUrl));
+        $this->assertSame(false, self::isSameOrigin(['HTTP_ORIGIN' => 'https://evil.example', 'HTTP_HOST' => 'evil.example'], $appUrl));
+        $this->assertSame(false, self::isSameOrigin(['HTTP_ORIGIN' => 'https://chatwarden.example.evil.example'], $appUrl));
+        $this->assertSame(false, self::isSameOrigin(['HTTP_ORIGIN' => 'https://chatwarden.example:8443'], $appUrl));
+        $this->assertSame(false, self::isSameOrigin(['HTTP_ORIGIN' => 'null'], $appUrl));
     }
 
-    public function testRequestWithNeitherHeaderIsAccepted(): void
+    public function testWithoutAppUrlTheOriginMustMatchHostAndScheme(): void
     {
-        // browsers send one of the two on every form, so such a request carries no visitor's cookies
-        $this->assertSame(true, self::isSameOrigin([]));
+        $this->assertSame(true, self::isSameOrigin(['HTTPS' => 'on', 'HTTP_ORIGIN' => 'https://chatwarden.example', 'HTTP_HOST' => 'chatwarden.example'], ''));
+        $this->assertSame(false, self::isSameOrigin(['HTTPS' => 'on', 'HTTP_ORIGIN' => 'http://chatwarden.example', 'HTTP_HOST' => 'chatwarden.example'], ''));
+        $this->assertSame(true, self::isSameOrigin(['HTTP_ORIGIN' => 'http://localhost:8080', 'HTTP_HOST' => 'localhost:8080'], ''));
+        $this->assertSame(false, self::isSameOrigin(['HTTP_ORIGIN' => 'https://localhost:8080', 'HTTP_HOST' => 'localhost:8080'], ''));
+    }
+
+    public function testRequestWithNeitherHeaderIsRefused(): void
+    {
+        $this->assertSame(false, self::isSameOrigin([], 'https://chatwarden.example'));
+        $this->assertSame(false, self::isSameOrigin(['HTTP_HOST' => 'chatwarden.example'], ''));
     }
 
     public function testRequestOverHttpsKeepsCookiesOffPlainHttp(): void
     {
         $this->assertSame(true, self::isHttps(['HTTPS' => 'on'], 'http://localhost:8080'));
+    }
+
+    public function testHttpsOffHeaderStillCountsAsPlainHttp(): void
+    {
+        $this->assertSame(false, self::isHttps(['HTTPS' => 'off'], 'http://localhost:8080'));
+        $this->assertSame(false, self::isHttps(['HTTPS' => 'OFF'], 'http://localhost:8080'));
+        $this->assertSame(true, self::isHttps(['HTTPS' => 'off'], 'https://chatwarden.example'));
     }
 
     public function testHttpsAddressBehindAProxyKeepsCookiesOffPlainHttp(): void
@@ -55,23 +78,34 @@ final class AppControllerTest extends TestCase
         $this->assertSame(false, self::isHttps([], ''));
     }
 
-    private static function isSameOrigin(array $headers): bool
+    private static function isSameOrigin(array $headers, string $appUrl = 'https://chatwarden.example'): bool
     {
-        return self::withServer(
-            ['HTTP_SEC_FETCH_SITE', 'HTTP_ORIGIN', 'HTTP_HOST'],
-            $headers,
-            fn(): bool => (new ExposedController())->sameOrigin(),
+        return self::withAppUrl(
+            $appUrl,
+            fn(): bool => self::withServer(
+                ['HTTP_SEC_FETCH_SITE', 'HTTP_ORIGIN', 'HTTP_HOST', 'HTTPS'],
+                $headers,
+                fn(): bool => (new ExposedController())->sameOrigin(),
+            ),
         );
     }
 
     /** Runs the check with this APP_URL, then puts the real one back. */
     private static function isHttps(array $server, string $appUrl): bool
     {
+        return self::withAppUrl(
+            $appUrl,
+            fn(): bool => self::withServer(['HTTPS'], $server, fn(): bool => (new ExposedController())->https()),
+        );
+    }
+
+    private static function withAppUrl(string $appUrl, callable $check): bool
+    {
         $saved = getenv('APP_URL');
         putenv('APP_URL=' . $appUrl);
 
         try {
-            return self::withServer(['HTTPS'], $server, fn(): bool => (new ExposedController())->https());
+            return $check();
         } finally {
             putenv($saved === false ? 'APP_URL' : 'APP_URL=' . $saved);
         }

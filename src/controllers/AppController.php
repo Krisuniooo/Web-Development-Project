@@ -25,7 +25,10 @@ abstract class AppController
      */
     protected function isHttps(): bool
     {
-        return !empty($_SERVER['HTTPS']) || str_starts_with((string) getenv('APP_URL'), 'https://');
+        $https = $_SERVER['HTTPS'] ?? '';
+
+        return ($https !== '' && strcasecmp((string) $https, 'off') !== 0)
+            || str_starts_with(strtolower(trim((string) getenv('APP_URL'))), 'https://');
     }
 
     protected function startSession(): void
@@ -116,9 +119,36 @@ abstract class AppController
         }
 
         $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
+        $expected = $this->expectedOrigin();
 
-        // browsers send one of these two headers on a form, and a request with neither carries no visitor's cookies
-        return $origin === null || preg_replace('~^https?://~', '', $origin) === ($_SERVER['HTTP_HOST'] ?? '');
+        // refuse a request with neither Sec-Fetch-Site nor a matching Origin (including "Origin: null")
+        return is_string($origin) && $expected !== null && strtolower($origin) === $expected;
+    }
+
+    /**
+     * The scheme, host and non-default port of this site, as a browser writes it in Origin.
+     * Prefers APP_URL so a forged Host header cannot match an attacker's Origin.
+     */
+    private function expectedOrigin(): ?string
+    {
+        $appUrl = trim((string) getenv('APP_URL'));
+
+        if ($appUrl !== '') {
+            $parts = parse_url($appUrl);
+            $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+            $host = strtolower((string) ($parts['host'] ?? ''));
+
+            if (in_array($scheme, ['http', 'https'], true) && $host !== '') {
+                $port = $parts['port'] ?? null;
+                $isDefaultPort = ($scheme === 'http' && $port === 80) || ($scheme === 'https' && $port === 443);
+
+                return $scheme . '://' . $host . ($port !== null && !$isDefaultPort ? ':' . $port : '');
+            }
+        }
+
+        $host = strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? '')));
+
+        return $host === '' ? null : ($this->isHttps() ? 'https://' : 'http://') . $host;
     }
 
     protected function endSession(): void
