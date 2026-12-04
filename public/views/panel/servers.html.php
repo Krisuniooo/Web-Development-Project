@@ -35,6 +35,7 @@
                         </span>
                     <?php elseif ($server['hasBot']): ?>
                         <form method="post" action="/app/manage" class="servers-card--form">
+                            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                             <input type="hidden" name="server" value="<?= $e($server['id']) ?>" />
                             <button type="submit" class="servers-card--manage"><?= $t('servers.manage') ?></button>
                         </form>

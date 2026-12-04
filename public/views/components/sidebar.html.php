@@ -21,6 +21,7 @@
             </span>
         </div>
         <form method="post" action="/logout">
+            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
             <button type="submit" class="sidebar-account--logout"><?= $t('account.logout') ?></button>
         </form>
     </div>

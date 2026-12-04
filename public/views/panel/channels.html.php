@@ -38,6 +38,7 @@
                         </div>
                     <?php else: ?>
                         <form method="post" action="/app/channels/connect" class="panel-card--body">
+                            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                             <input type="hidden" name="slot" value="<?= (int) $slot ?>" />
                             <div class="channels-setting">
                                 <label for="channels-choice-<?= (int) $slot ?>" class="channels-setting--label"><?= $t('channels.choose') ?></label>
@@ -84,6 +85,7 @@
                         <?php if (!$isChanging): ?>
                             <?php $isPaused = $channel->isPaused(); ?>
                             <form method="post" action="/app/channels/status">
+                                <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                                 <input type="hidden" name="channel" value="<?= $channel->getId() ?>" />
                                 <input type="hidden" name="status" value="<?= $isPaused ? \App\Model\Channel::STATUS_ACTIVE : \App\Model\Channel::STATUS_PAUSED ?>" />
                                 <button type="submit" class="panel-button is-quiet">
@@ -110,6 +112,7 @@
                             </div>
                         <?php else: ?>
                             <form method="post" action="/app/channels/change" class="panel-card--body">
+                                <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                                 <input type="hidden" name="slot" value="<?= (int) $slot ?>" />
                                 <div class="channels-setting">
                                     <div>
@@ -138,6 +141,7 @@
                         </div>
                     <?php else: ?>
                         <form method="post" action="/app/channels/language" class="panel-card--body">
+                            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                             <input type="hidden" name="channel" value="<?= $channel->getId() ?>" />
                             <div class="channels-setting">
                                 <label for="channels-language-<?= (int) $slot ?>" class="channels-setting--label"><?= $t('channels.language') ?></label>

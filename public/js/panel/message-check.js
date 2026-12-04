@@ -129,7 +129,11 @@
         try {
             const response = await fetch(texts.checkUrl, {
                 method: "POST",
-                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    Accept: "application/json",
+                    "X-CSRF-Token": texts.csrf ?? "",
+                },
                 body: JSON.stringify({ text: form.elements.text.value, language: form.elements.language.value }),
             });
             const data = await readJson(response);

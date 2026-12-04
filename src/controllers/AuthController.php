@@ -203,6 +203,14 @@ final class AuthController extends AppController
         }
 
         if (isset($_COOKIE[session_name()])) {
+            $this->startSession();
+
+            // an active logged-in session can only be ended with its CSRF token; a stale cookie is cleaned up
+            if (isset($_SESSION['user']) && !$this->hasValidCsrfToken()) {
+                http_response_code(403);
+                return;
+            }
+
             $this->revokeLoginToken();
             $this->endSession();
         }
@@ -455,6 +463,8 @@ final class AuthController extends AppController
             'servers' => $servers,
             'lastActivity' => time(),
         ];
+        // a fresh CSRF token tied to this login session
+        $this->csrfToken();
 
         $this->redirect('/app');
     }

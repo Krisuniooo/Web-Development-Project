@@ -78,6 +78,65 @@ final class AppControllerTest extends TestCase
         $this->assertSame(false, self::isHttps([], ''));
     }
 
+    public function testCsrfTokenIsRandomAndStableWithinASession(): void
+    {
+        self::withCsrfContext([], [], [], function (): void {
+            $controller = new ExposedController();
+            $first = $controller->csrf();
+
+            $this->assertSame(1, preg_match('/^[0-9a-f]{64}\z/', $first));
+            $this->assertSame($first, $controller->csrf());
+
+            $_SESSION = [];
+            $second = $controller->csrf();
+
+            $this->assertSame(1, preg_match('/^[0-9a-f]{64}\z/', $second));
+            $this->assertSame(true, $first !== $second);
+        });
+    }
+
+    public function testValidCsrfTokenIsAcceptedFromFormOrHeader(): void
+    {
+        $token = str_repeat('a', 64);
+
+        self::withCsrfContext(['csrf' => $token], ['csrf' => $token], [], function (): void {
+            $this->assertSame(true, (new ExposedController())->validCsrf());
+        });
+
+        self::withCsrfContext(['csrf' => $token], [], ['HTTP_X_CSRF_TOKEN' => $token], function (): void {
+            $this->assertSame(true, (new ExposedController())->validCsrf());
+        });
+    }
+
+    public function testMissingWrongOrNonStringCsrfTokenIsRefused(): void
+    {
+        $token = str_repeat('a', 64);
+        $wrong = str_repeat('b', 64);
+
+        // missing in both form and header
+        self::withCsrfContext(['csrf' => $token], [], [], function (): void {
+            $this->assertSame(false, (new ExposedController())->validCsrf());
+        });
+
+        // wrong token in form and in header
+        self::withCsrfContext(['csrf' => $token], ['csrf' => $wrong], [], function (): void {
+            $this->assertSame(false, (new ExposedController())->validCsrf());
+        });
+        self::withCsrfContext(['csrf' => $token], [], ['HTTP_X_CSRF_TOKEN' => $wrong], function (): void {
+            $this->assertSame(false, (new ExposedController())->validCsrf());
+        });
+
+        // non-string form payload such as csrf[]=...
+        self::withCsrfContext(['csrf' => $token], ['csrf' => [$token]], [], function (): void {
+            $this->assertSame(false, (new ExposedController())->validCsrf());
+        });
+
+        // empty session must never match an empty token
+        self::withCsrfContext([], ['csrf' => ''], [], function (): void {
+            $this->assertSame(false, (new ExposedController())->validCsrf());
+        });
+    }
+
     private static function isSameOrigin(array $headers, string $appUrl = 'https://chatwarden.example'): bool
     {
         return self::withAppUrl(
@@ -136,6 +195,33 @@ final class AppControllerTest extends TestCase
             }
         }
     }
+
+    /** Runs a CSRF check with controlled $_SESSION, $_POST and header values, restoring all three afterwards. */
+    private static function withCsrfContext(array $session, array $post, array $server, callable $check): void
+    {
+        $hadSession = isset($_SESSION);
+        $savedSession = $hadSession ? $_SESSION : null;
+        $savedPost = $_POST;
+
+        $_SESSION = $session;
+        $_POST = $post;
+
+        try {
+            self::withServer(['HTTP_X_CSRF_TOKEN'], $server, static function () use ($check): bool {
+                $check();
+
+                return true;
+            });
+        } finally {
+            $_POST = $savedPost;
+
+            if ($hadSession) {
+                $_SESSION = $savedSession;
+            } else {
+                unset($_SESSION);
+            }
+        }
+    }
 }
 
 /** Opens the protected checks to the tests. */
@@ -149,5 +235,15 @@ final class ExposedController extends AppController
     public function https(): bool
     {
         return $this->isHttps();
+    }
+
+    public function csrf(): string
+    {
+        return $this->csrfToken();
+    }
+
+    public function validCsrf(): bool
+    {
+        return $this->hasValidCsrfToken();
     }
 }

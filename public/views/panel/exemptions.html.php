@@ -21,6 +21,7 @@ $scripts[] = '/js/panel/exemptions.js';
         <?php else: ?>
             <?php // the script sends the form as soon as the box changes; without it there is the button ?>
             <form method="post" action="/app/limits/exempt-admins" class="exemptions-admins">
+                <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                 <label class="exemptions-checkbox">
                     <input type="checkbox" name="exempt" value="1"<?= $exemptions['admins'] ? ' checked' : '' ?> />
                     <span><?= $t('exemptions.admins') ?></span>
@@ -40,6 +41,7 @@ $scripts[] = '/js/panel/exemptions.js';
                     <div class="exemptions-roles--list">
                         <?php if ($exemptions['roles']['exempt'] !== []): ?>
                             <form method="post" action="/app/limits/exempt-role" class="exemptions-roles--exempt">
+                                <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                                 <input type="hidden" name="exempt" value="0" />
                                 <?php foreach ($exemptions['roles']['exempt'] as $role): ?>
                                     <?php
@@ -75,6 +77,7 @@ $scripts[] = '/js/panel/exemptions.js';
                                 </div>
                             <?php else: ?>
                                 <form method="post" action="/app/limits/exempt-role" class="exemptions-picker--panel">
+                                    <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                                     <input type="hidden" name="exempt" value="1" />
                                     <?php // shown by the script, which narrows the list as someone types ?>
                                     <input

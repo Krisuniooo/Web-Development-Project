@@ -77,7 +77,7 @@ Różnice w panelu względem Discorda:
 - **Obrazki.** Content-Security-Policy dopuszcza obrazki tylko z tej strony, z Discorda i z `static-cdn.jtvnw.net` (zdjęcia profilowe z Twitcha); adres obrazka z innego hosta jest odrzucany, zanim trafi do strony.
 - **Ikony.** Font Awesome jest serwowany z `public/assets/fontawesome/`, więc na stronach nie działa żaden skrypt z innej domeny.
 - **Sesja.** Sesja należy do jednego konta: nowe logowanie zastępuje całą sesję, a jej identyfikator zmienia się przy logowaniu. Sesja nieużywana przez godzinę wygasa. Ciasteczko sesji jest niedostępne dla skryptów (`HttpOnly`), ma `SameSite=Lax`, a gdy strona działa po HTTPS, także `Secure`. Za serwerem pośredniczącym, który sam obsługuje HTTPS, decyduje o tym `APP_URL` zaczynający się od `https://`.
-- **Formularze.** Każdy formularz POST jest sprawdzany pod kątem pochodzenia (`Sec-Fetch-Site` albo `Origin`).
+- **Formularze.** Każdy formularz POST jest sprawdzany pod kątem pochodzenia (`Sec-Fetch-Site` albo `Origin` zgodny z `APP_URL`), a każdy formularz i żądanie POST w panelu (oraz wylogowanie) wymaga ponadto tokenu CSRF powiązanego z sesją (`hash_equals()`).
 - **Dostęp.** Dostęp do serwera jest sprawdzany na Discordzie przed każdą zmianą (`src/services/ServerAccess.php`).
 - **Porty.** Baza, pgAdmin i Mailpit są wystawione tylko na `127.0.0.1`, więc z sieci widać wyłącznie stronę. Modele nie mają żadnego portu poza siecią Dockera.
 

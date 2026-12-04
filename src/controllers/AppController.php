@@ -11,6 +11,8 @@ abstract class AppController
 {
     // any moment in the past, so the browser drops the cookie
     private const EXPIRED = 1;
+    // random bytes in the per-session CSRF token
+    private const CSRF_BYTES = 32;
 
     private ?Lang $lang = null;
 
@@ -126,6 +128,33 @@ abstract class AppController
     }
 
     /**
+     * The active session's CSRF token, created once per login. Call only when a session is already active,
+     * so public pages never set a session cookie for visitors who are not logged in.
+     */
+    protected function csrfToken(): string
+    {
+        if (!is_string($_SESSION['csrf'] ?? null) || $_SESSION['csrf'] === '') {
+            $_SESSION['csrf'] = bin2hex(random_bytes(self::CSRF_BYTES));
+        }
+
+        return $_SESSION['csrf'];
+    }
+
+    /**
+     * Whether the request carries the active session's CSRF token, either in the "csrf" form field
+     * or in the X-CSRF-Token header (for JSON requests sent by Fetch).
+     */
+    protected function hasValidCsrfToken(?string $token = null): bool
+    {
+        $expected = $_SESSION['csrf'] ?? null;
+        $provided = $token ?? ($_POST['csrf'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+
+        return is_string($expected) && $expected !== ''
+            && is_string($provided) && $provided !== ''
+            && hash_equals($expected, $provided);
+    }
+
+    /**
      * The scheme, host and non-default port of this site, as a browser writes it in Origin.
      * Prefers APP_URL so a forged Host header cannot match an attacker's Origin.
      */
@@ -214,6 +243,8 @@ abstract class AppController
         $lang = $this->lang();
         $t = $lang->html(...);
         $e = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        // only when a session is already active, so public pages never set a session cookie
+        $csrfToken = session_status() === PHP_SESSION_ACTIVE ? $this->csrfToken() : '';
         $app = Config::load('app');
         $currentPath = $_SERVER['REQUEST_URI'];
 

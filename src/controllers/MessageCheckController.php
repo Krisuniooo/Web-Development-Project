@@ -52,6 +52,11 @@ final class MessageCheckController extends AbstractPanelController
             return;
         }
 
+        if (!$this->hasValidCsrfToken()) {
+            $this->json(['error' => $lang->text('check.error.forbidden')], 403);
+            return;
+        }
+
         // the same rule as the sections: a chosen server that still has the bot and that the user may still manage
         if ($this->access()->managedServer($user) === null) {
             $this->json(['error' => $lang->text('check.error.server')], 403);

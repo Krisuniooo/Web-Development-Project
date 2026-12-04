@@ -312,7 +312,20 @@ final class ChannelController extends AbstractPanelController
             exit;
         }
 
-        return $this->requireManagedServer();
+        $user = $this->requireLogin();
+
+        if (!$this->hasValidCsrfToken()) {
+            http_response_code(403);
+            exit;
+        }
+
+        $managedServer = $this->access()->managedServer($user);
+
+        if ($managedServer === null) {
+            $this->redirect('/app/servers');
+        }
+
+        return [$user, $managedServer];
     }
 
     /** The channel a form names in "channel", or null unless it is a channel of the chosen server: a form can change no other. */

@@ -76,7 +76,14 @@ final class PanelController extends AbstractPanelController
             return;
         }
 
-        $this->access()->choose($this->requireLogin(), $_POST['server'] ?? null);
+        $user = $this->requireLogin();
+
+        if (!$this->hasValidCsrfToken()) {
+            http_response_code(403);
+            return;
+        }
+
+        $this->access()->choose($user, $_POST['server'] ?? null);
 
         $this->redirect('/app');
     }

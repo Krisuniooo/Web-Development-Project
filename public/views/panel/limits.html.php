@@ -32,6 +32,7 @@
                     </div>
                 </div>
                 <form method="post" action="/app/limits/rules" class="panel-card--body">
+                    <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                     <input type="hidden" name="channel" value="<?= $channelId ?>" />
                     <?php // the column names, for the eye only: every group of choices has its own name for screen readers ?>
                     <div class="limits-columns" aria-hidden="true">

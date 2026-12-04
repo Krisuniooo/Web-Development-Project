@@ -35,6 +35,7 @@ $stylesheets[] = '/css/panel/models.css';
                     <?php // with one model there is nothing to choose, so its name alone shows in the list below ?>
                     <?php if (count($item['choices']) > 1): ?>
                         <form method="post" action="/app/models/model" class="channels-setting">
+                            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                             <input type="hidden" name="channel" value="<?= $channelId ?>" />
                             <label for="models-model-<?= $channelId ?>" class="channels-setting--label"><?= $t('models.choose') ?></label>
                             <div class="channels-setting--control">

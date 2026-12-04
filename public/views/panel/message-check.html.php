@@ -8,6 +8,7 @@ $scripts[] = '/js/panel/message-check.js';
     class="message-check"
     data-status-url="/app/model-status"
     data-check-url="/app/check-message"
+    data-csrf="<?= $e($csrfToken) ?>"
     data-text-model-ready="<?= $t('check.model.ready') ?>"
     data-text-model-down="<?= $t('check.model.down') ?>"
     data-text-checking="<?= $t('check.checking') ?>"
