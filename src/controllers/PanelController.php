@@ -841,9 +841,10 @@ final class PanelController extends AbstractPanelController
     /** The first letters of the first two words of a name, as Discord shows a server without an icon. */
     private function initials(string $name): string
     {
-        $words = array_slice(preg_split('/\s+/u', trim($name), -1, PREG_SPLIT_NO_EMPTY), 0, 2);
+        $parts = preg_split('/\s+/u', trim(mb_scrub($name, 'UTF-8')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $words = array_slice($parts, 0, 2);
 
-        return mb_strtoupper(implode('', array_map(fn(string $word): string => mb_substr($word, 0, 1), $words)));
+        return mb_strtoupper(implode('', array_map(fn(string $word): string => mb_substr($word, 0, 1, 'UTF-8'), $words)), 'UTF-8');
     }
 
     /**
