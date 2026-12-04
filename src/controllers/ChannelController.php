@@ -319,7 +319,8 @@ final class ChannelController extends AbstractPanelController
             exit;
         }
 
-        $managedServer = $this->access()->managedServer($user);
+        // every form that changes settings checks permissions anew on the platform, never trusting the viewing cache
+        $managedServer = $this->access()->managedServer($user, fresh: true);
 
         if ($managedServer === null) {
             $this->redirect('/app/servers');

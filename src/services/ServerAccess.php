@@ -25,8 +25,11 @@ final class ServerAccess
     // how long the channels and the roles from Discord are used before asking again: 2 times a minute of the 10 Discord allows
     private const DISCORD_LIST_SECONDS = 30;
 
-    /** @param Closure(): PDO $database the request's connection, opened when first needed */
-    public function __construct(private Closure $database)
+    /**
+     * @param Closure(): PDO $database the request's connection, opened when first needed
+     * @param (Closure(array{platform: string, id: string}, string): bool)|null $checkAccess asks the platform whether the user may manage the server
+     */
+    public function __construct(private Closure $database, private ?Closure $checkAccess = null)
     {
     }
 
@@ -40,18 +43,19 @@ final class ServerAccess
 
     /**
      * The chosen server, checked again on every page: it must still be on the user's list, still have the bot,
-     * and the user must still be allowed to manage it.
+     * and the user must still be allowed to manage it. Pass $fresh = true before saving changes so the platform
+     * is asked anew instead of trusting the short viewing cache.
      *
      * @param array{platform: string, id: string} $user
      * @return array{id: string, name: string}|null
      */
-    public function managedServer(array $user): ?array
+    public function managedServer(array $user, bool $fresh = false): ?array
     {
         $id = $_SESSION['managedServerId'] ?? null;
 
         foreach ($this->servers() as $server) {
             if ($server['id'] === $id) {
-                return $this->idsWithBot($user['platform'], [$id]) === [$id] && $this->canStillManage($user, $id)
+                return $this->idsWithBot($user['platform'], [$id]) === [$id] && $this->canStillManage($user, $id, $fresh)
                     ? ['id' => $server['id'], 'name' => $server['name']]
                     : null;
             }
@@ -77,16 +81,16 @@ final class ServerAccess
 
     /**
      * A server from the user's list that the platform says they may manage now, whether the bot is on it or not;
-     * for connecting one in the panel. Null for any other server.
+     * for connecting one in the panel. Always checks the platform anew by default. Null for any other server.
      *
      * @param array{platform: string, id: string} $user
      * @return array{id: string, name: string}|null
      */
-    public function confirmedServer(array $user, mixed $serverId): ?array
+    public function confirmedServer(array $user, mixed $serverId, bool $fresh = true): ?array
     {
         foreach ($this->servers() as $server) {
             if ($server['id'] === $serverId) {
-                return $this->canStillManage($user, $serverId) ? ['id' => $server['id'], 'name' => $server['name']] : null;
+                return $this->canStillManage($user, $serverId, $fresh) ? ['id' => $server['id'], 'name' => $server['name']] : null;
             }
         }
 
@@ -169,19 +173,22 @@ final class ServerAccess
     }
 
     /**
-     * Asks the platform whether the user may still manage the server and trusts a yes for a while.
+     * Asks the platform whether the user may still manage the server and trusts a yes for a while when viewing.
+     * With $fresh = true (before saving changes) it always asks the platform anew.
      * A no, after a ban, leaving or a lost permission, also takes the server off the list.
      *
      * @param array{platform: string, id: string} $user
      */
-    private function canStillManage(array $user, string $serverId): bool
+    private function canStillManage(array $user, string $serverId, bool $fresh = false): bool
     {
         $userId = $user['id'];
         $saved = $_SESSION['accessCheck'] ?? null;
 
-        // the answer holds only for the same user and server
+        // the viewing cache holds only for the same platform, user and server
         if (
-            is_array($saved)
+            !$fresh
+            && is_array($saved)
+            && ($saved['platform'] ?? null) === $user['platform']
             && ($saved['userId'] ?? null) === $userId
             && ($saved['serverId'] ?? null) === $serverId
             && is_int($saved['time'] ?? null) && $saved['time'] > time() - self::ACCESS_CHECK_SECONDS
@@ -190,12 +197,14 @@ final class ServerAccess
         }
 
         try {
-            $canManage = $user['platform'] === 'twitch'
-                ? TwitchClient::fromEnvironment()->canManageChannel($this->platformToken(), $userId, $serverId)
-                : DiscordBotClient::fromEnvironment()->canManageServer($serverId, $userId);
+            $canManage = $this->checkAccess !== null
+                ? ($this->checkAccess)($user, $serverId)
+                : ($user['platform'] === 'twitch'
+                    ? TwitchClient::fromEnvironment()->canManageChannel($this->platformToken(), $userId, $serverId)
+                    : DiscordBotClient::fromEnvironment()->canManageServer($serverId, $userId));
         } catch (RuntimeException $exception) {
             // without an answer nobody gets in, but the server stays on the list for when the platform answers again
-            error_log('Panel could not check the access to a server: ' . $exception->getMessage());
+            error_log('Panel could not check the access to a server: ' . strtok($exception->getMessage(), "\n"));
 
             // a user's token Twitch no longer takes cannot answer later either, so the next page asks to log in again
             if ($user['platform'] === 'twitch' && TwitchClient::isUnauthorized($exception)) {
@@ -206,7 +215,12 @@ final class ServerAccess
         }
 
         if ($canManage) {
-            $_SESSION['accessCheck'] = ['userId' => $userId, 'serverId' => $serverId, 'time' => time()];
+            $_SESSION['accessCheck'] = [
+                'platform' => $user['platform'],
+                'userId' => $userId,
+                'serverId' => $serverId,
+                'time' => time(),
+            ];
 
             return true;
         }
