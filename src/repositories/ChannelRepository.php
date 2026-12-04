@@ -169,7 +169,7 @@ final class ChannelRepository
 
     /**
      * What the bot needs to check a message from this channel and act on it, or null when it does not moderate it:
-     * the channel is not saved for this server, or it is paused.
+     * the server was removed, the channel is not saved for this server, or it is paused.
      *
      * @return array{channelId: int, name: string, model: string, language: string, rules: array<string, array{level: string, action: string}>}|null
      *     rules by category
@@ -182,6 +182,7 @@ final class ChannelRepository
              FROM channels JOIN servers ON servers.id = channels.server_id
              LEFT JOIN channel_rules ON channel_rules.channel_id = channels.id
              WHERE servers.platform = :platform AND servers.platform_server_id = :platform_server_id
+               AND servers.status = 'active'
                AND channels.platform_channel_id = :platform_channel_id AND channels.status = 'active'",
         );
         $statement->execute([
