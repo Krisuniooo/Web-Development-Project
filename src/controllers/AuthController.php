@@ -74,6 +74,9 @@ final class AuthController extends AppController
             $this->redirect('/login?error=failed');
         }
 
+        // the token of a Twitch login before this one in the browser, if any
+        $this->revokeLoginToken();
+
         $this->logIn(['platform' => 'discord'] + $user, $servers);
     }
 
