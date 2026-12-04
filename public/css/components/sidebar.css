@@ -87,14 +87,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-0);
-  height: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-/* Settings is the last item and sits at the bottom of the panel */
-.sidebar-nav--list li:last-child {
-  margin-top: auto;
 }
 
 .sidebar-nav--link {
@@ -117,7 +112,7 @@
   color: var(--color-accent-strong);
   font-weight: 600;
 }
-/* waits until a server is chosen in the overview */
+/* waits until a server is chosen on the servers tab */
 .sidebar-nav--link.is-locked {
   color: var(--color-disabled);
   cursor: not-allowed;
@@ -148,9 +143,5 @@
   .sidebar-nav--list {
     flex-direction: row;
     flex-wrap: wrap;
-    height: auto;
-  }
-  .sidebar-nav--list li:last-child {
-    margin-top: 0;
   }
 }
