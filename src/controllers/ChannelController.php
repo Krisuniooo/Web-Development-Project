@@ -130,9 +130,10 @@ final class ChannelController extends AbstractPanelController
             $connected = $repository->findForServer($user['platform'], $managedServer['id']);
             $takenSlots = array_map(fn(Channel $channel): int => $channel->getSlot(), $connected);
 
-            // a free slot of those the platform has, and a language the model of a new channel has questions in
+            // only on a platform where channels are chosen here, in a free slot, with a language the model has questions in
             if (
-                in_array($slot, $this->channelSlotsOf($user['platform']), true)
+                $this->platform($user['platform'])['connect'] === 'invite'
+                && in_array($slot, $this->channelSlotsOf($user['platform']), true)
                 && !in_array($slot, $takenSlots, true)
                 && in_array($language, $this->modelLanguages($defaults['model']), true)
             ) {
@@ -149,6 +150,7 @@ final class ChannelController extends AbstractPanelController
                             $language,
                             $defaults['rules'],
                         );
+                        break;
                     }
                 }
             }

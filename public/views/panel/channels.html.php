@@ -31,7 +31,8 @@
                             </p>
                         </div>
                     </div>
-                    <?php if ($channelChoice['channels'] === null || $channelChoice['channels'] === []): ?>
+                    <?php if ($channelChoice === null): // this platform connects its chat on the servers tab ?>
+                    <?php elseif ($channelChoice['channels'] === null || $channelChoice['channels'] === []): ?>
                         <div class="panel-card--body">
                             <?php include __DIR__ . '/../components/no-channel-choice.html.php'; ?>
                         </div>

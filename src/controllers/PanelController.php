@@ -193,8 +193,9 @@ final class PanelController extends AbstractPanelController
         [$user, $managedServer] = $this->requireManagedServer();
 
         $channelSlots = $this->channelSlots($user['platform'], $managedServer['id']);
-        // a server that is its own only chat has no other channel to move the settings to
-        $canChange = $channelSlots !== null && count($channelSlots) > 1;
+        // only a platform whose bot is invited chooses channels here; a server that is its own only chat cannot move settings
+        $canChooseChannel = $this->platform($user['platform'])['connect'] === 'invite';
+        $canChange = $canChooseChannel && $channelSlots !== null && count($channelSlots) > 1;
         // the slot whose channel is being changed, after "Change channel"; only a slot with a channel counts
         $changingSlot = filter_var($_GET['change'] ?? null, FILTER_VALIDATE_INT);
         $changingSlot = $canChange && is_int($changingSlot) && isset($channelSlots[$changingSlot]) ? $changingSlot : null;
@@ -205,8 +206,8 @@ final class PanelController extends AbstractPanelController
             'botName' => $this->botName($user['platform']),
             'botIsModerator' => $this->botIsModerator($user['platform'], $managedServer['id']),
             'changingSlot' => $changingSlot,
-            // Discord is asked only when there is a channel to choose: for a free slot or a change
-            'channelChoice' => $channelSlots !== null && (in_array(null, $channelSlots, true) || $changingSlot !== null)
+            // Discord is asked only when the platform chooses channels here and there is a free slot or a change
+            'channelChoice' => $canChooseChannel && $channelSlots !== null && (in_array(null, $channelSlots, true) || $changingSlot !== null)
                 ? $this->channelChoice($managedServer['id'], $channelSlots)
                 : null,
         ]);
