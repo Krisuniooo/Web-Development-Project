@@ -45,6 +45,12 @@ final class BotToken
         return $this->userId ?? $this->account()['userId'];
     }
 
+    /** Forces the next get() to ask Twitch whether the token still works, and replace it if not. */
+    public function invalidate(): void
+    {
+        $this->validatedAt = 0;
+    }
+
     /**
      * A token that works now.
      *

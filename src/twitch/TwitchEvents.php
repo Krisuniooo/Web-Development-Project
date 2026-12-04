@@ -148,7 +148,7 @@ final class TwitchEvents
         $this->moderatedCheckedAt = microtime(true);
 
         try {
-            $this->moderated = $this->twitch->moderatedChannelIds();
+            $this->moderated = $this->fetchModeratedChannelIds();
         } catch (RuntimeException $error) {
             $this->moderated = null;
 
@@ -166,6 +166,28 @@ final class TwitchEvents
         $this->withDatabase(fn(PDO $pdo) => (new ServerRepository($pdo))->saveBotModerator(self::PLATFORM, $this->moderated));
 
         return $this->moderated;
+    }
+
+    /**
+     * Reads the moderated channels from Twitch. If a 401 came from an access token that expired or was revoked
+     * between hourly checks, refreshes the token right away and tries once more.
+     *
+     * @return list<string>
+     */
+    private function fetchModeratedChannelIds(): array
+    {
+        $tokenBefore = $this->token->get();
+
+        try {
+            return $this->twitch->moderatedChannelIds();
+        } catch (RuntimeException $error) {
+            // only retry once when invalidating actually produced a new access token, not when the token simply lacks the scope
+            if (!TwitchClient::isUnauthorized($error) || $this->token->get() === $tokenBefore) {
+                throw $error;
+            }
+
+            return $this->twitch->moderatedChannelIds();
+        }
     }
 
     /**

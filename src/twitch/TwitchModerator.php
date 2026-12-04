@@ -27,6 +27,6 @@ final class TwitchModerator extends Moderator
 
     protected function checkDeleted(CurlHandle $request, ?string $response): void
     {
-        TwitchBotClient::checkDeleted($request, $response);
+        $this->twitch->checkDeleted($request, $response);
     }
 }

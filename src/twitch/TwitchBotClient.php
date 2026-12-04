@@ -63,7 +63,7 @@ final class TwitchBotClient
         ]);
 
         $response = curl_exec($request);
-        self::check($request, is_string($response) ? $response : null, self::ACCEPTED);
+        $this->checkResponse($request, is_string($response) ? $response : null, self::ACCEPTED);
         $id = json_decode((string) $response, true)['data'][0]['id'] ?? null;
 
         if (!is_string($id) || $id === '') {
@@ -89,7 +89,7 @@ final class TwitchBotClient
             return;
         }
 
-        self::check($request, is_string($response) ? $response : null, self::NO_CONTENT);
+        $this->checkResponse($request, is_string($response) ? $response : null, self::NO_CONTENT);
     }
 
     /**
@@ -110,7 +110,7 @@ final class TwitchBotClient
             $request = $this->prepare('/moderation/channels?' . http_build_query($query));
             curl_setopt($request, CURLOPT_HTTPHEADER, $this->headers());
             $response = curl_exec($request);
-            self::check($request, is_string($response) ? $response : null, self::OK);
+            $this->checkResponse($request, is_string($response) ? $response : null, self::OK);
             $answer = json_decode((string) $response, true);
 
             if (!is_array($answer)) {
@@ -158,9 +158,23 @@ final class TwitchBotClient
     }
 
     /** Throws with Twitch's reason, such as that the bot is not a moderator of the channel, when the deletion did not happen. */
-    public static function checkDeleted(CurlHandle $request, ?string $response): void
+    public function checkDeleted(CurlHandle $request, ?string $response): void
     {
-        self::check($request, $response, self::NO_CONTENT);
+        $this->checkResponse($request, $response, self::NO_CONTENT);
+    }
+
+    private function checkResponse(CurlHandle $request, ?string $response, int $expectedStatus): void
+    {
+        try {
+            self::check($request, $response, $expectedStatus);
+        } catch (RuntimeException $error) {
+            // a 401 may mean the access token expired or was revoked early, so the next call checks and refreshes it right away
+            if (TwitchClient::isUnauthorized($error)) {
+                $this->token->invalidate();
+            }
+
+            throw $error;
+        }
     }
 
     private static function check(CurlHandle $request, ?string $response, int $expectedStatus): void
