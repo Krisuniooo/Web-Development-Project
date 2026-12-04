@@ -91,7 +91,7 @@ final class TwitchEventSub
         return $isTwitch || $isStartHost;
     }
 
-    /** Stays connected for good: whatever goes wrong, it starts again after a pause that grows. */
+    /** Stays connected for good: returns to waiting when no channels remain, and backs off only after errors. */
     public function run(): never
     {
         $pauseSeconds = self::FIRST_PAUSE_SECONDS;
@@ -101,6 +101,11 @@ final class TwitchEventSub
 
             try {
                 $reason = $this->stayConnected();
+                // a clean close when no active channels remain is not an error: return straight to waiting
+                // so reportAlive() keeps running and backoff does not grow
+                Log::line('Disconnected: ' . $reason);
+                $pauseSeconds = self::FIRST_PAUSE_SECONDS;
+                continue;
             } catch (RuntimeException $error) {
                 $reason = $error->getMessage();
             }
