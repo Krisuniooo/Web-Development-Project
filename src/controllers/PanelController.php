@@ -18,6 +18,7 @@ use App\Repository\ModerationEventRepository;
 use App\Repository\ServerRepository;
 use App\Repository\ServiceStatusRepository;
 use RuntimeException;
+use Throwable;
 
 /**
  * The pages of the panel. Each action prepares what its own section shows and hands it to renderSection(),
@@ -147,19 +148,32 @@ final class PanelController extends AbstractPanelController
                 && in_array('pl', $this->modelLanguages($defaults['model']), true) ? 'pl' : 'en';
 
             try {
-                (new ServerRepository($this->database()))->saveActive($user['platform'], $server['id'], $server['name']);
-                (new ChannelRepository($this->database()))->createFirst(
-                    $user['platform'],
-                    $server['id'],
-                    $server['id'],
-                    $server['name'],
-                    $defaults['model'],
-                    $language,
-                    $defaults['rules'],
-                );
+                $pdo = $this->database();
+                $pdo->beginTransaction();
+
+                try {
+                    (new ServerRepository($pdo))->saveActive($user['platform'], $server['id'], $server['name']);
+                    (new ChannelRepository($pdo))->createFirst(
+                        $user['platform'],
+                        $server['id'],
+                        $server['id'],
+                        $server['name'],
+                        $defaults['model'],
+                        $language,
+                        $defaults['rules'],
+                    );
+                    $pdo->commit();
+                } catch (Throwable $error) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+
+                    throw $error;
+                }
+
                 $isConnected = true;
             } catch (RuntimeException $exception) {
-                error_log('Panel could not connect a server: ' . $exception->getMessage());
+                error_log('Panel could not connect a server: ' . strtok($exception->getMessage(), "\n"));
             }
         }
 

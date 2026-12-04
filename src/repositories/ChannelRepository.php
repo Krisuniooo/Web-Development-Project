@@ -325,8 +325,12 @@ final class ChannelRepository
      */
     private function insertWithRules(string $insert, array $parameters, array $rules): bool
     {
-        // the channel and its rules are saved together or not at all
-        $this->pdo->beginTransaction();
+        // the channel and its rules are saved together or not at all; reuse an outer transaction when the caller opened one
+        $ownTransaction = !$this->pdo->inTransaction();
+
+        if ($ownTransaction) {
+            $this->pdo->beginTransaction();
+        }
 
         try {
             $statement = $this->pdo->prepare($insert);
@@ -348,11 +352,13 @@ final class ChannelRepository
                 }
             }
 
-            $this->pdo->commit();
+            if ($ownTransaction) {
+                $this->pdo->commit();
+            }
 
             return $channelId !== false;
         } catch (Throwable $error) {
-            if ($this->pdo->inTransaction()) {
+            if ($ownTransaction && $this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
 
