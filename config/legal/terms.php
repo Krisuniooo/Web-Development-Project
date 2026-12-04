@@ -4,27 +4,27 @@ declare(strict_types=1);
 
 // The terms of service, by language, in the same shape as config/legal/privacy.php.
 return [
-    'updated' => '2026-11-15',
+    'updated' => '2026-12-04',
     'pl' => [
         [
             'heading' => 'Czym jest {app}',
             'blocks' => [
-                '{app} to bezpłatny bot, który moderuje czat na Discordzie, oraz panel do jego ustawień. Usługę prowadzi {operator}.',
-                'Korzystając z bota albo z panelu, akceptujesz ten regulamin. Obowiązują też regulamin i zasady Discorda.',
+                '{app} to bezpłatny bot, który moderuje czat na Discordzie i Twitchu, oraz panel do jego ustawień. Usługę prowadzi {operator}.',
+                'Korzystając z bota albo z panelu, akceptujesz ten regulamin. Obowiązują też regulaminy i zasady odpowiednich platform (Discorda i Twitcha).',
             ],
         ],
         [
             'heading' => 'Kto może dodać bota',
             'blocks' => [
-                'Bota może dodać i ustawiać tylko osoba, która może zarządzać danym serwerem na Discordzie. Dostęp do ustawień serwera w panelu kończy się, gdy tracisz to uprawnienie.',
+                'Na Discordzie bota może dodać i ustawiać tylko osoba, która może zarządzać danym serwerem. Na Twitchu kanał podłącza jego właściciel, a ustawienia podłączonego kanału mogą zmieniać właściciel i moderatorzy. Dostęp do ustawień w panelu kończy się, gdy tracisz te uprawnienia na platformie.',
             ],
         ],
         [
-            'heading' => 'Obowiązki osób zarządzających serwerem',
+            'heading' => 'Obowiązki osób zarządzających serwerem lub kanałem',
             'blocks' => [
                 [
-                    'Poinformuj członków serwera, że wiadomości na wybranych kanałach sprawdza bot, na przykład w regulaminie serwera.',
-                    'Ustawiaj zasady zgodnie z prawem i zasadami Discorda.',
+                    'Poinformuj społeczność, że wiadomości na wybranych kanałach sprawdza bot, na przykład w regulaminie serwera albo opisie kanału.',
+                    'Ustawiaj zasady zgodnie z prawem i zasadami używanej platformy.',
                     'Nie wykorzystuj bota ani panelu do nękania, śledzenia ludzi ani innych działań niezgodnych z prawem.',
                 ],
             ],
@@ -39,13 +39,13 @@ return [
             'heading' => 'Dostępność usługi',
             'blocks' => [
                 'Usługa jest w wersji testowej i udostępniamy ją bez gwarancji działania. Może mieć przerwy, a gdy model albo bot nie działa, wiadomości przechodzą bez sprawdzenia.',
-                'Możemy zmienić albo zakończyć usługę, a bota usunąć z serwera, na którym narusza się ten regulamin.',
+                'Możemy zmienić albo zakończyć usługę, a bota odłączyć tam, gdzie narusza się ten regulamin.',
             ],
         ],
         [
             'heading' => 'Odpowiedzialność',
             'blocks' => [
-                'W granicach, na które pozwala prawo, nie odpowiadamy za szkody wynikające z decyzji modelu, z przerw w działaniu usługi ani z tego, jak osoby zarządzające serwerem ustawiły bota.',
+                'W granicach, na które pozwala prawo, nie odpowiadamy za szkody wynikające z decyzji modelu, z przerw w działaniu usługi ani z tego, jak osoby zarządzające serwerem lub kanałem ustawiły bota.',
             ],
         ],
         [
@@ -60,22 +60,22 @@ return [
         [
             'heading' => 'What {app} is',
             'blocks' => [
-                '{app} is a free bot that moderates chat on Discord, with a panel for its settings. The service is run by {operator}.',
-                'By using the bot or the panel, you accept these terms. The Discord terms of service and guidelines apply too.',
+                '{app} is a free bot that moderates chat on Discord and Twitch, with a panel for its settings. The service is run by {operator}.',
+                'By using the bot or the panel, you accept these terms. The terms of service and guidelines of the platform you use (Discord or Twitch) apply too.',
             ],
         ],
         [
             'heading' => 'Who can add the bot',
             'blocks' => [
-                'Only someone who can manage a server on Discord can add the bot to it and change its settings. Your access to that server\'s settings in the panel ends when you lose that permission.',
+                'On Discord, only someone who can manage a server can add the bot to it and change its settings. On Twitch, the channel owner connects the channel, and the owner and channel moderators can change its settings. Your access to those settings in the panel ends when you lose that permission on the platform.',
             ],
         ],
         [
-            'heading' => 'What people who manage a server must do',
+            'heading' => 'What people who manage a server or channel must do',
             'blocks' => [
                 [
-                    'Tell the members of the server that a bot checks the messages on the chosen channels, for example in the server rules.',
-                    'Set the rules in line with the law and with the Discord guidelines.',
+                    'Tell your community that a bot checks the messages on the chosen channels, for example in the server rules or channel description.',
+                    'Set the rules in line with the law and with the guidelines of the platform you use.',
                     'Do not use the bot or the panel to harass or track people, or for anything else against the law.',
                 ],
             ],
@@ -90,13 +90,13 @@ return [
             'heading' => 'Availability',
             'blocks' => [
                 'The service is in testing and is provided without any guarantee that it works. It can be interrupted, and while the model or the bot is down, messages pass unchecked.',
-                'We can change or end the service, and remove the bot from a server where these terms are broken.',
+                'We can change or end the service, and disconnect the bot wherever these terms are broken.',
             ],
         ],
         [
             'heading' => 'Liability',
             'blocks' => [
-                'As far as the law allows, we are not liable for damage caused by the decisions of the model, by interruptions of the service or by how the people who manage a server set up the bot.',
+                'As far as the law allows, we are not liable for damage caused by the decisions of the model, by interruptions of the service or by how the people who manage a server or channel set up the bot.',
             ],
         ],
         [
