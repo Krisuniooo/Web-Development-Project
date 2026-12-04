@@ -123,7 +123,7 @@ $pageUrl = fn(array $more = []): string => $e(
             </a>
         <?php endif; ?>
         <?php if ($log['olderBefore'] !== null): ?>
-            <a href="<?= $pageUrl(['before' => (int) $log['olderBefore']]) ?>" class="logs-pages--link">
+            <a href="<?= $pageUrl(['before' => (int) $log['olderBefore']]) ?>" class="logs-pages--link is-older">
                 <?= $t('logs.older') ?>
                 <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
             </a>

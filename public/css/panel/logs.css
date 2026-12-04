@@ -259,7 +259,7 @@
   text-decoration: none;
   transition: border-color 0.2s;
 }
-.logs-pages--link:last-child {
+.logs-pages--link.is-older {
   margin-left: auto;
 }
 .logs-pages--link:hover {
