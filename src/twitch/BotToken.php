@@ -22,6 +22,8 @@ final class BotToken
     // a token with less time left than this is replaced before it is used, so it never dies on the way
     private const REFRESH_MARGIN_SECONDS = 300;
     private const VALIDATE_SECONDS = 3600;
+    // after a validation or refresh, ignore 401s for this long so a stale parallel request or a missing-scope burst cannot hammer /validate
+    private const REVALIDATE_COOLDOWN_SECONDS = 10;
 
     private ?PDO $pdo = null;
     private int $validatedAt = 0;
@@ -45,10 +47,15 @@ final class BotToken
         return $this->userId ?? $this->account()['userId'];
     }
 
-    /** Forces the next get() to ask Twitch whether the token still works, and replace it if not. */
+    /**
+     * Forces the next get() to ask Twitch whether the token still works, and replace it if not,
+     * unless the token was just validated or refreshed.
+     */
     public function invalidate(): void
     {
-        $this->validatedAt = 0;
+        if (time() - $this->validatedAt >= self::REVALIDATE_COOLDOWN_SECONDS) {
+            $this->validatedAt = 0;
+        }
     }
 
     /**
