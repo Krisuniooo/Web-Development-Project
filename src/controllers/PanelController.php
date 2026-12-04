@@ -52,6 +52,9 @@ final class PanelController extends AbstractPanelController
     // as long as authors are kept
     private const AUTHOR_HISTORY_DAYS = ModerationEventRepository::KEEP_CONTENT_DAYS;
 
+    /** @var array{notice: mixed, savedChannelId: mixed}|null flash values taken before closing the session early */
+    private ?array $flash = null;
+
     /** The only section open before a server is chosen. */
     public function servers(): void
     {
@@ -201,11 +204,16 @@ final class PanelController extends AbstractPanelController
     {
         [$user, $managedServer] = $this->requireManagedServer();
 
+        // read before overviewData(), which closes the database and session before waiting on model health checks
+        $botName = $this->botName($user['platform']);
+        $botIsModerator = $this->botIsModerator($user['platform'], $managedServer['id']);
+        $overview = $this->overviewData($user['platform'], $managedServer['id']);
+
         $this->renderSection('overview', $user, $managedServer, [
-            'overview' => $this->overviewData($user['platform'], $managedServer['id']),
+            'overview' => $overview,
             // a bot that must be made a moderator, as on Twitch, and is not one here, checks nothing on this server
-            'botName' => $this->botName($user['platform']),
-            'botIsModerator' => $this->botIsModerator($user['platform'], $managedServer['id']),
+            'botName' => $botName,
+            'botIsModerator' => $botIsModerator,
         ]);
     }
 
@@ -339,9 +347,7 @@ final class PanelController extends AbstractPanelController
         }
 
         // what the last form did, shown once
-        $notice = $_SESSION['notice'] ?? null;
-        $savedChannelId = $_SESSION['savedChannelId'] ?? null;
-        unset($_SESSION['notice'], $_SESSION['savedChannelId']);
+        ['notice' => $notice, 'savedChannelId' => $savedChannelId] = $this->takeFlash();
 
         $this->render('panel', $data + [
             'pageTitle' => $pageTitle ?? $this->lang()->text($navigation[$section]['name']),
@@ -467,6 +473,13 @@ final class PanelController extends AbstractPanelController
             error_log('Panel could not read the overview: ' . $exception->getMessage());
         }
 
+        // all database queries and session writes for this page are done: release both before pinging the models,
+        // so a slow or down model container does not block the user's other tabs or hold a database connection open
+        $this->takeFlash();
+        $this->csrfToken();
+        session_write_close();
+        $this->closeDatabase();
+
         return [
             'isBotConnected' => $isBotConnected,
             'models' => array_map(fn(string $model): array => [
@@ -477,6 +490,25 @@ final class PanelController extends AbstractPanelController
             'periods' => self::OVERVIEW_PERIODS,
             'stats' => $stats,
         ];
+    }
+
+    /**
+     * Reads and clears the one-time flash values from the session once per request, so a section that closes
+     * the session early still renders any pending notice and removes it from the session.
+     *
+     * @return array{notice: mixed, savedChannelId: mixed}
+     */
+    private function takeFlash(): array
+    {
+        if ($this->flash === null) {
+            $this->flash = [
+                'notice' => $_SESSION['notice'] ?? null,
+                'savedChannelId' => $_SESSION['savedChannelId'] ?? null,
+            ];
+            unset($_SESSION['notice'], $_SESSION['savedChannelId']);
+        }
+
+        return $this->flash;
     }
 
     /**

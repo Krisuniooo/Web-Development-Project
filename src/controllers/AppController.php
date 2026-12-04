@@ -243,8 +243,10 @@ abstract class AppController
         $lang = $this->lang();
         $t = $lang->html(...);
         $e = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-        // only when a session is already active, so public pages never set a session cookie
-        $csrfToken = session_status() === PHP_SESSION_ACTIVE ? $this->csrfToken() : '';
+        // only when a session is active or was already closed after reading it, so public pages never set a session cookie
+        $csrfToken = session_status() === PHP_SESSION_ACTIVE
+            ? $this->csrfToken()
+            : (is_string($_SESSION['csrf'] ?? null) ? $_SESSION['csrf'] : '');
         $app = Config::load('app');
         $currentPath = $_SERVER['REQUEST_URI'];
 
