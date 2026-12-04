@@ -433,7 +433,7 @@ final class PanelController extends AbstractPanelController
                     fn(string $category): int => $summary['byCategory'][$category] ?? 0,
                     array_combine($this->ruleCategories(), $this->ruleCategories()),
                 ),
-                'authors' => $this->withAvatars($events->topAuthors($platform, $serverId, $days, self::TOP_AUTHORS)),
+                'authors' => $this->withAvatars($platform, $events->topAuthors($platform, $serverId, $days, self::TOP_AUTHORS)),
             ];
         } catch (RuntimeException $exception) {
             error_log('Panel could not read the overview: ' . $exception->getMessage());
@@ -738,37 +738,40 @@ final class PanelController extends AbstractPanelController
     }
 
     /**
-     * Adds each author's picture from Discord, or initials for when there is none. The bot stores no pictures,
-     * so they are kept in the session for a while, an unknown user too. After any other failure the rest
+     * Adds each author's picture from Discord, or initials for other platforms and when there is none. The bot stores
+     * no pictures, so they are kept in the session for a while, an unknown user too. After any other failure the rest
      * is not asked for, so a Discord that does not answer delays the page only once.
      *
      * @param list<array{id: string, name: string, events: int, category: string}> $authors
      * @return list<array{id: string, name: string, events: int, category: string, avatarUrl: ?string, initials: string, tone: int}>
      */
-    private function withAvatars(array $authors): array
+    private function withAvatars(string $platform, array $authors): array
     {
+        $canFetchDiscord = $platform === 'discord';
         $saved = is_array($_SESSION['authorAvatars'] ?? null) ? $_SESSION['authorAvatars'] : [];
         // only the pictures still fresh stay, so the session does not keep growing
         $saved = array_filter($saved, fn(mixed $entry): bool => is_int($entry['time'] ?? null) && $entry['time'] > time() - self::AVATAR_SECONDS);
         $isDiscordDown = false;
 
         foreach ($authors as $index => $author) {
-            if (!isset($saved[$author['id']]) && !$isDiscordDown) {
+            $cacheKey = $platform . ':' . $author['id'];
+
+            if ($canFetchDiscord && !isset($saved[$cacheKey]) && !$isDiscordDown) {
                 try {
                     $url = DiscordBotClient::fromEnvironment()->fetchAvatarUrl($author['id']);
                 } catch (RuntimeException $exception) {
-                    error_log('Panel could not read the picture of an author: ' . $exception->getMessage());
+                    error_log('Panel could not read the picture of an author: ' . strtok($exception->getMessage(), "\n"));
                     $url = null;
                     // a user Discord does not know is an answer; anything else means Discord may not answer the rest either
                     $isDiscordDown = $exception->getCode() !== 404;
                 }
 
                 if (!$isDiscordDown) {
-                    $saved[$author['id']] = ['url' => $url, 'time' => time()];
+                    $saved[$cacheKey] = ['url' => $url, 'time' => time()];
                 }
             }
 
-            $url = $saved[$author['id']]['url'] ?? null;
+            $url = $canFetchDiscord ? ($saved[$cacheKey]['url'] ?? null) : null;
             $authors[$index] += [
                 'avatarUrl' => is_string($url) ? $url : null,
                 'initials' => $this->initials($author['name']),
@@ -777,7 +780,9 @@ final class PanelController extends AbstractPanelController
             ];
         }
 
-        $_SESSION['authorAvatars'] = $saved;
+        if ($canFetchDiscord) {
+            $_SESSION['authorAvatars'] = $saved;
+        }
 
         return $authors;
     }
@@ -802,7 +807,7 @@ final class PanelController extends AbstractPanelController
         $platforms = Config::load('platforms');
         $profileUrl = array_column($platforms, 'profileUrl', 'slug')[$platform] ?? null;
 
-        return $this->withAvatars([[
+        return $this->withAvatars($platform, [[
             'id' => $id,
             'name' => (string) $event->getAuthorName(),
             // an event older than the period is not counted in it
