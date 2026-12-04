@@ -274,8 +274,14 @@ final class PanelController extends AbstractPanelController
     {
         [$user, $managedServer] = $this->requireManagedServer();
 
-        // the ids start at 1, so a smaller one is not looked up
-        $found = $id < 1 ? null : (new ModerationEventRepository($this->database()))->findWithServer($id);
+        try {
+            // the ids start at 1, so a smaller one is not looked up
+            $found = $id < 1 ? null : (new ModerationEventRepository($this->database()))->findWithServer($id);
+        } catch (RuntimeException $exception) {
+            error_log('Panel could not read the event: ' . strtok($exception->getMessage(), "\n"));
+            $this->renderSection('logs', $user, $managedServer, ['logEvent' => null], view: 'log-event');
+            return;
+        }
 
         if ($found === null) {
             $this->notFound();
@@ -824,8 +830,13 @@ final class PanelController extends AbstractPanelController
             return null;
         }
 
-        $history = (new ModerationEventRepository($this->database()))
-            ->topAuthors($platform, $serverId, self::AUTHOR_HISTORY_DAYS, 1, $id)[0] ?? null;
+        try {
+            $history = (new ModerationEventRepository($this->database()))
+                ->topAuthors($platform, $serverId, self::AUTHOR_HISTORY_DAYS, 1, $id)[0] ?? null;
+        } catch (RuntimeException $exception) {
+            error_log('Panel could not read the author history: ' . strtok($exception->getMessage(), "\n"));
+            $history = null;
+        }
         $platforms = Config::load('platforms');
         $profileUrl = array_column($platforms, 'profileUrl', 'slug')[$platform] ?? null;
 
