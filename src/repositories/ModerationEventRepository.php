@@ -134,6 +134,53 @@ final class ModerationEventRepository
     }
 
     /**
+     * How many messages the bot successfully deleted on each UTC day of the last $days days (today included),
+     * oldest first, with zero for days without deletions so a chart has no gaps.
+     *
+     * @return list<array{day: string, count: int}>
+     */
+    public function deletedByDay(string $platform, string $platformServerId, int $days): array
+    {
+        $statement = $this->pdo->prepare(
+            "WITH bounds AS (
+                 SELECT CAST(now() AT TIME ZONE 'UTC' AS DATE) AS today,
+                        CAST(now() AT TIME ZONE 'UTC' AS DATE) - (CAST(:days AS INTEGER) - 1) AS first_day
+             ),
+             days AS (
+                 SELECT generate_series(bounds.first_day, bounds.today, INTERVAL '1 day')::date AS day
+                 FROM bounds
+             ),
+             deleted AS (
+                 SELECT CAST(moderation_events.created_at AT TIME ZONE 'UTC' AS DATE) AS day,
+                        count(*) AS events
+                 FROM moderation_events
+                 JOIN channels ON channels.id = moderation_events.channel_id
+                 JOIN servers ON servers.id = channels.server_id
+                 CROSS JOIN bounds
+                 WHERE servers.platform = :platform
+                   AND servers.platform_server_id = :platform_server_id
+                   AND moderation_events.action = 'delete'
+                   AND moderation_events.failure IS NULL
+                   AND moderation_events.created_at >= CAST(bounds.first_day AS TIMESTAMP) AT TIME ZONE 'UTC'
+                 GROUP BY 1
+             )
+             SELECT to_char(days.day, 'YYYY-MM-DD') AS day, COALESCE(deleted.events, 0) AS events
+             FROM days
+             LEFT JOIN deleted ON deleted.day = days.day
+             ORDER BY days.day",
+        );
+        $statement->bindValue('platform', $platform);
+        $statement->bindValue('platform_server_id', $platformServerId);
+        $statement->bindValue('days', $days, PDO::PARAM_INT);
+        $statement->execute();
+
+        return array_map(fn(array $row): array => [
+            'day' => $row['day'],
+            'count' => (int) $row['events'],
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
      * The authors who broke the rules most often on one server in the last $days days, with the name they used last
      * and the rule they broke most. An author removed by bin/cleanup.php after KEEP_CONTENT_DAYS no longer counts.
      * With $authorPlatformId only that author, as a list of one, or of none when they broke no rule then.

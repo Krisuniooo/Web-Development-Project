@@ -90,6 +90,80 @@ $stats = $overview['stats'];
 </div>
 
 <?php if ($stats !== null): ?>
+    <?php
+    $series = $stats['deletedByDay'];
+    $dayCount = count($series);
+    $counts = array_column($series, 'count');
+    $totalDeleted = array_sum($counts);
+    $peakDeleted = $counts === [] ? 0 : max($counts);
+    // even ceiling so the middle gridline is always a whole number
+    $scaleMax = $peakDeleted <= 2 ? 2 : ($peakDeleted % 2 === 0 ? $peakDeleted : $peakDeleted + 1);
+    $scaleMid = intdiv($scaleMax, 2);
+    $shortDay = static fn(string $isoDate): string => substr($isoDate, 8, 2) . '.' . substr($isoDate, 5, 2);
+    $isDense = $dayCount > 10;
+    // on 30 days, show 5 evenly spaced date ticks along the bottom instead of crowding every bar
+    $axisTicks = $isDense && $dayCount > 1
+        ? array_map(
+            fn(int $step): string => $shortDay($series[(int) round($step * ($dayCount - 1) / 4)]['day']),
+            range(0, 4),
+        )
+        : array_map(fn(array $point): string => $shortDay($point['day']), $series);
+    ?>
+    <section class="overview-section" aria-labelledby="overview-deleted-title">
+        <div class="overview-head">
+            <h2 id="overview-deleted-title" class="overview-title"><?= $t('overview.deleted_title') ?></h2>
+            <p class="overview-chart--meta">
+                <span><?= sprintf($t('overview.deleted_total'), $totalDeleted) ?></span>
+                <?php if ($peakDeleted > 0): ?>
+                    <span>· <?= sprintf($t('overview.deleted_peak'), $peakDeleted) ?></span>
+                <?php endif; ?>
+            </p>
+        </div>
+
+        <div class="overview-chart<?= $isDense ? ' is-dense' : '' ?><?= $totalDeleted === 0 ? ' is-empty' : '' ?>">
+            <div class="overview-chart--grid">
+                <div class="overview-chart--yaxis" aria-hidden="true">
+                    <span><?= $scaleMax ?></span>
+                    <span><?= $scaleMid ?></span>
+                    <span>0</span>
+                </div>
+                <div class="overview-chart--plot">
+                    <div class="overview-chart--lines" aria-hidden="true">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </div>
+                    <ul class="overview-chart--bars" style="--days: <?= max(1, $dayCount) ?>">
+                        <?php foreach ($series as $index => $point): ?>
+                            <?php
+                            $label = $shortDay($point['day']);
+                            $height = $point['count'] === 0 ? 0 : max(4, round($point['count'] / $scaleMax * 100, 1));
+                            $edge = $index < 2 ? ' is-start' : ($index >= $dayCount - 2 ? ' is-end' : '');
+                            $tooltip = sprintf($t('overview.deleted_tooltip'), $e($label), $point['count']);
+                            ?>
+                            <li
+                                class="overview-chart--col<?= $point['count'] === 0 ? ' is-zero' : '' ?><?= $edge ?>"
+                                tabindex="0"
+                                aria-label="<?= $tooltip ?>"
+                            >
+                                <span class="overview-chart--tooltip" aria-hidden="true"><?= $tooltip ?></span>
+                                <span class="overview-chart--bar" style="--height: <?= $height ?>%"></span>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <?php if ($totalDeleted === 0): ?>
+                        <p class="overview-chart--empty"><?= $t('overview.deleted_empty') ?></p>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="overview-chart--xaxis<?= $isDense ? ' is-spaced' : '' ?>" style="--days: <?= max(1, $dayCount) ?>" aria-hidden="true">
+                <?php foreach ($axisTicks as $tick): ?>
+                    <span><?= $e($tick) ?></span>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </section>
+
     <section class="overview-section" aria-labelledby="overview-channels-title">
         <h2 id="overview-channels-title" class="overview-title"><?= $t('overview.channels') ?></h2>
         <?php if ($stats['channels'] === []): ?>

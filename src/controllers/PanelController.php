@@ -425,6 +425,7 @@ final class PanelController extends AbstractPanelController
      *         checked: int,
      *         acted: int,
      *         failed: int,
+     *         deletedByDay: list<array{day: string, count: int}>,
      *         channels: list<array{channel: Channel, model: string, checked: int, acted: int}>,
      *         categories: array<string, int>,
      *         authors: list<array{id: string, name: string, events: int, category: string, avatarUrl: ?string, initials: string, tone: int}>,
@@ -462,6 +463,7 @@ final class PanelController extends AbstractPanelController
                 'checked' => array_sum($checks),
                 'acted' => $summary['acted'],
                 'failed' => $summary['failed'],
+                'deletedByDay' => $events->deletedByDay($platform, $serverId, $days),
                 'channels' => array_map(fn(Channel $channel): array => [
                     'channel' => $channel,
                     'model' => $offers[$channel->getModel()]['label'] ?? $channel->getModel(),
