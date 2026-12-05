@@ -76,6 +76,11 @@ final class TwitchEventSub
      */
     public static function isTrustedReconnectUrl(string $url, string $startUrl): bool
     {
+        // no control characters or spaces, which could inject HTTP headers during the WebSocket upgrade
+        if (preg_match('/[\x00-\x20\x7F]/', $url) === 1) {
+            return false;
+        }
+
         $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
         $host = strtolower((string) parse_url($url, PHP_URL_HOST));
 

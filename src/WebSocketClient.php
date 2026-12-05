@@ -74,6 +74,11 @@ final class WebSocketClient
     /** Opens the connection and upgrades it from HTTP to WebSocket. */
     public static function connect(string $url): self
     {
+        // control characters or spaces in the address could split the HTTP upgrade request line or headers
+        if (preg_match('/[\x00-\x20\x7F]/', $url) === 1) {
+            throw new RuntimeException('Not a valid WebSocket address');
+        }
+
         $parts = parse_url($url);
         $scheme = $parts['scheme'] ?? '';
         $host = $parts['host'] ?? '';

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Twitch\TwitchEventSub;
+use App\WebSocketClient;
+use RuntimeException;
 
 /** Where the bot lets Twitch move its connection to. */
 final class TwitchEventSubTest extends TestCase
@@ -37,5 +39,20 @@ final class TwitchEventSubTest extends TestCase
         $this->assertSame(false, TwitchEventSub::isTrustedReconnectUrl('ws://10.0.0.5:8080/ws', self::FAKE_URL));
         // the fake's host is not trusted on the real one
         $this->assertSame(false, TwitchEventSub::isTrustedReconnectUrl('ws://127.0.0.1:8080/ws', TwitchEventSub::URL));
+    }
+
+    public function testAddressesWithControlCharactersOrSpacesAreRefused(): void
+    {
+        $badUrls = [
+            "wss://eventsub.wss.twitch.tv/ws?x=1\r\nX-Injected: yes",
+            "wss://eventsub.wss.twitch.tv/ws\n",
+            "wss://eventsub.wss.twitch.tv/ws HTTP/1.1",
+            "wss://eventsub.wss.twitch.tv/ws\0",
+        ];
+
+        foreach ($badUrls as $url) {
+            $this->assertSame(false, TwitchEventSub::isTrustedReconnectUrl($url, TwitchEventSub::URL));
+            $this->assertThrows(RuntimeException::class, static fn() => WebSocketClient::connect($url));
+        }
     }
 }
