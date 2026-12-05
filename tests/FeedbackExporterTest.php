@@ -14,13 +14,15 @@ final class FeedbackExporterTest extends TestCase
     {
         $this->assertSame('/app/logs', ChannelController::safeLogsBack('/app/logs'));
         $this->assertSame('/app/logs/42', ChannelController::safeLogsBack('/app/logs/42'));
-        $this->assertSame('/app/logs?wrong=1&category=profanity', ChannelController::safeLogsBack('/app/logs?wrong=1&category=profanity'));
+        $this->assertSame('/app/logs?wrong=1&category=profanity&before=99', ChannelController::safeLogsBack('/app/logs?wrong=1&category=profanity&before=99'));
 
-        // anything outside /app/logs or carrying headers/fragments/hosts falls back cleanly
+        // anything outside /app/logs or carrying headers/fragments/hosts/control bytes falls back cleanly
         $this->assertSame('/app/logs', ChannelController::safeLogsBack('https://evil.example/app/logs'));
         $this->assertSame('/app/logs', ChannelController::safeLogsBack('//evil.example/app/logs'));
         $this->assertSame('/app/logs', ChannelController::safeLogsBack('/app/limits'));
         $this->assertSame('/app/logs', ChannelController::safeLogsBack("/app/logs\r\nX-Injected: 1"));
+        $this->assertSame('/app/logs', ChannelController::safeLogsBack("/app/logs?wrong=1\x00"));
+        $this->assertSame('/app/logs', ChannelController::safeLogsBack('/app/logs?wrong=1 bad'));
         $this->assertSame('/app/logs', ChannelController::safeLogsBack('/app/logs/abc'));
         $this->assertSame('/app/logs', ChannelController::safeLogsBack(null));
     }

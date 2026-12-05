@@ -674,10 +674,12 @@ final class PanelController extends AbstractPanelController
      * @return array{
      *     events: list<ModerationEvent>|null,
      *     isNewest: bool,
+     *     before: ?int,
      *     olderBefore: ?int,
      *     filters: array<string, string>,
      *     choices: array{channel: list<array{id: string, name: string}>, category: list<string>, action: list<string>},
      * }
+     *     before: the current page's cursor, or null on the newest page;
      *     olderBefore: the id to ask for the next older page with, or null when there is none;
      *     filters: the chosen ones by name, as they go back into the links
      */
@@ -723,6 +725,7 @@ final class PanelController extends AbstractPanelController
         return [
             'events' => $page,
             'isNewest' => $before === null,
+            'before' => $before,
             'olderBefore' => $events !== null && count($events) > self::LOG_PAGE_SIZE ? end($page)->getId() : null,
             'filters' => $filters,
             'choices' => $choices,

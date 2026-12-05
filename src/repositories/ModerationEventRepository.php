@@ -191,7 +191,8 @@ final class ModerationEventRepository
 
     /**
      * The authors who broke the rules most often on one server in the last $days days, with the name they used last
-     * and the rule they broke most. An author removed by bin/cleanup.php after KEEP_CONTENT_DAYS no longer counts.
+     * and the rule they broke most. Decisions marked wrong by a moderator and authors removed by bin/cleanup.php
+     * after KEEP_CONTENT_DAYS no longer count.
      * With $authorPlatformId only that author, as a list of one, or of none when they broke no rule then.
      *
      * @return list<array{id: string, name: string, events: int, category: string}>
@@ -213,6 +214,7 @@ final class ModerationEventRepository
              JOIN servers ON servers.id = channels.server_id
              WHERE servers.platform = :platform AND servers.platform_server_id = :platform_server_id
                AND moderation_events.author_platform_id IS NOT NULL
+               AND NOT moderation_events.is_wrong
                AND moderation_events.created_at > now() - make_interval(days => :days)'
             . ($authorPlatformId === null ? '' : ' AND moderation_events.author_platform_id = :author_platform_id') . '
              GROUP BY moderation_events.author_platform_id

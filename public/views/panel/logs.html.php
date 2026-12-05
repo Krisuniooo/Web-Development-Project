@@ -99,21 +99,12 @@ $pageUrl = fn(array $more = []): string => $e(
                         <?php else: ?>
                             <span class="logs-event--author" title="<?= $author ?>"><?= $author ?></span>
                         <?php endif; ?>
-                        <?php if ($event->getContent() === null): ?>
-                            <span class="logs-event--text is-gone">
-                                <?php if ($isWrong): ?>
-                                    <span class="logs-event--wrong-badge"><?= $t('logs.feedback.badge') ?></span>
-                                <?php endif; ?>
-                                <?= $t('logs.no_content') ?>
-                            </span>
-                        <?php else: ?>
-                            <span class="logs-event--text">
-                                <?php if ($isWrong): ?>
-                                    <span class="logs-event--wrong-badge"><?= $t('logs.feedback.badge') ?></span>
-                                <?php endif; ?>
-                                <?= $e($event->getContent()) ?>
-                            </span>
-                        <?php endif; ?>
+                        <span class="logs-event--text<?= $event->getContent() === null ? ' is-gone' : '' ?>">
+                            <?php if ($isWrong): ?>
+                                <span class="logs-event--wrong-badge"><?= $t('logs.feedback.badge') ?></span>
+                            <?php endif; ?>
+                            <?= $event->getContent() === null ? $t('logs.no_content') : $e($event->getContent()) ?>
+                        </span>
                         <span class="logs-event--category"><?= $t('category.' . $event->getCategory()) ?></span>
                         <?php if ($createdAt !== null): ?>
                             <?php // in UTC here; local-time.js shows it in the viewer's own time zone ?>
@@ -132,7 +123,7 @@ $pageUrl = fn(array $more = []): string => $e(
                             <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                             <input type="hidden" name="event" value="<?= (int) $event->getId() ?>" />
                             <input type="hidden" name="wrong" value="<?= $isWrong ? '0' : '1' ?>" />
-                            <input type="hidden" name="back" value="<?= $pageUrl() ?>" />
+                            <input type="hidden" name="back" value="<?= $pageUrl($log['before'] === null ? [] : ['before' => (int) $log['before']]) ?>" />
                             <button type="submit" class="logs-event--feedback-btn<?= $isWrong ? ' is-marked' : '' ?>">
                                 <i class="fa-solid <?= $isWrong ? 'fa-rotate-left' : 'fa-circle-xmark' ?>" aria-hidden="true"></i>
                                 <?= $t($isWrong ? 'logs.feedback.unmark' : 'logs.feedback.mark') ?>

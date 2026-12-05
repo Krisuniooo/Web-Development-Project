@@ -385,7 +385,7 @@ final class ChannelController extends AbstractPanelController
     /** Only returns back to the logs list or an event page on this site; any other value falls back to /app/logs. */
     public static function safeLogsBack(mixed $back): string
     {
-        if (is_string($back) && preg_match('~^/app/logs(?:/\d+)?(?:\?[^\r\n#]*)?\z~', $back) === 1) {
+        if (is_string($back) && preg_match('#^/app/logs(?:/\d+)?(?:\?[A-Za-z0-9._~=&%-]*)?\z#', $back) === 1) {
             return $back;
         }
 
