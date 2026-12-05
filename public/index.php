@@ -47,6 +47,7 @@ $routing->post('/app/limits/exempt-role', ChannelController::class, 'setRoleExem
 $routing->get('/app/model-status', MessageCheckController::class, 'modelStatus');
 $routing->post('/app/check-message', MessageCheckController::class, 'check');
 $routing->get('/app/logs', PanelController::class, 'logs');
+$routing->post('/app/logs/feedback', ChannelController::class, 'setEventFeedback');
 $routing->get('/app/logs/{id}', PanelController::class, 'logEvent');
 
 // what a request prints waits here, so an error in the middle of a page leaves no half of it behind

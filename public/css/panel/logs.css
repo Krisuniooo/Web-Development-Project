@@ -64,11 +64,14 @@
 .logs-event + .logs-event {
   border-top: 1px solid var(--color-border);
 }
-/* the actions that remove something are red; flagging stays in the accent colour */
+/* the actions that remove something are red; flagging stays in the accent colour; overturned mistakes step back */
 .logs-event.is-delete,
 .logs-event.is-timeout,
 .logs-event.is-ban {
   --event-color: var(--color-danger);
+}
+.logs-event.is-wrong {
+  --event-color: var(--color-muted);
 }
 
 /* the same columns in every line, so the list reads like a table: icon, author, message, category, time */
@@ -199,13 +202,20 @@
   grid-column: 1 / -1;
   color: var(--color-danger);
 }
-/* the link to the event's own page, under its details */
-.logs-event--open {
+/* the footer under an opened event: permalink on the left, wrong-decision toggle on the right */
+.logs-event--footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
   padding: 0 var(--space-3) var(--space-2) calc(var(--space-3) + 1.75rem + var(--space-2));
   background: color-mix(in srgb, var(--color-accent) 5%, transparent);
+}
+.logs-event--open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   color: var(--color-accent);
   font-size: var(--font-size-sm);
   font-weight: 600;
@@ -216,7 +226,53 @@
 }
 .logs-event--open:focus-visible {
   outline: var(--focus-ring);
-  outline-offset: -2px;
+  outline-offset: 2px;
+}
+
+.logs-event--wrong-badge {
+  display: inline-block;
+  margin-right: 0.375rem;
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-accent-strong);
+  font-size: var(--font-size-xs);
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: baseline;
+}
+
+.logs-event--feedback {
+  margin: 0;
+}
+.logs-event--feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+.logs-event--feedback-btn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+.logs-event--feedback-btn.is-marked {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent-strong);
+}
+.logs-event--feedback-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .logs-event--id {
@@ -284,7 +340,7 @@
   .logs-event--details {
     padding: var(--space-1) var(--space-2) var(--space-2) calc(var(--space-2) + 1.75rem + var(--space-1));
   }
-  .logs-event--open {
+  .logs-event--footer {
     padding: 0 var(--space-2) var(--space-2) calc(var(--space-2) + 1.75rem + var(--space-1));
   }
 }

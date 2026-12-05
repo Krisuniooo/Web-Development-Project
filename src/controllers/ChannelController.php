@@ -8,6 +8,7 @@ use App\Model\Channel;
 use App\Model\ChannelRule;
 use App\Discord\DiscordClient;
 use App\Repository\ChannelRepository;
+use App\Repository\ModerationEventRepository;
 use App\Repository\ServerRepository;
 use RuntimeException;
 
@@ -348,6 +349,47 @@ final class ChannelController extends AbstractPanelController
         }
 
         $this->redirect(self::EXEMPTIONS_URL);
+    }
+
+    /** Marks or unmarks a moderation event of the chosen server as a wrong decision (false positive). */
+    public function setEventFeedback(): void
+    {
+        [$user, $managedServer] = $this->requireForm();
+
+        $eventId = filter_var($_POST['event'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $wrong = $_POST['wrong'] ?? null;
+        $isValid = is_int($eventId) && ($wrong === '1' || $wrong === '0');
+        $isWrong = $wrong === '1';
+        $isSaved = false;
+
+        if ($isValid) {
+            try {
+                $isSaved = (new ModerationEventRepository($this->database()))->setWrong(
+                    $eventId,
+                    $user['platform'],
+                    $managedServer['id'],
+                    $isWrong,
+                );
+            } catch (RuntimeException $exception) {
+                error_log('Panel could not save event feedback: ' . $exception->getMessage());
+            }
+        }
+
+        $_SESSION['notice'] = $isSaved
+            ? ['text' => $isWrong ? 'logs.feedback.marked' : 'logs.feedback.unmarked', 'isError' => false]
+            : ['text' => 'logs.feedback.error', 'isError' => true];
+
+        $this->redirect(self::safeLogsBack($_POST['back'] ?? null));
+    }
+
+    /** Only returns back to the logs list or an event page on this site; any other value falls back to /app/logs. */
+    public static function safeLogsBack(mixed $back): string
+    {
+        if (is_string($back) && preg_match('~^/app/logs(?:/\d+)?(?:\?[^\r\n#]*)?\z~', $back) === 1) {
+            return $back;
+        }
+
+        return '/app/logs';
     }
 
     /**

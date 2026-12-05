@@ -695,7 +695,7 @@ final class PanelController extends AbstractPanelController
                 $choices['channel'][] = ['id' => $channel->getPlatformChannelId(), 'name' => $channel->getName()];
             }
 
-            $allowed = ['channel' => array_column($choices['channel'], 'id')] + $choices;
+            $allowed = ['channel' => array_column($choices['channel'], 'id'), 'wrong' => ['1']] + $choices;
 
             foreach ($allowed as $name => $values) {
                 if (in_array($_GET[$name] ?? null, $values, true)) {
@@ -712,6 +712,7 @@ final class PanelController extends AbstractPanelController
                 $filters['channel'] ?? null,
                 $filters['category'] ?? null,
                 $filters['action'] ?? null,
+                isset($filters['wrong']),
             );
         } catch (RuntimeException $exception) {
             error_log('Panel could not read the events: ' . $exception->getMessage());

@@ -12,6 +12,7 @@ $pageUrl = fn(array $more = []): string => $e(
 ?>
 
 <p class="panel-content--description"><?= $t('logs.lead') ?></p>
+<?php include __DIR__ . '/../components/panel-notice.html.php'; ?>
 
 <?php if ($log['events'] !== null): ?>
     <form method="get" action="/app/logs" class="logs-filters">
@@ -45,6 +46,13 @@ $pageUrl = fn(array $more = []): string => $e(
                 <?php endforeach; ?>
             </select>
         </label>
+        <label class="logs-filter">
+            <span class="logs-filter--label"><?= $t('logs.filter.feedback') ?></span>
+            <select name="wrong" class="logs-filter--select">
+                <option value=""><?= $t('logs.filter.all') ?></option>
+                <option value="1"<?= ($filters['wrong'] ?? null) === '1' ? ' selected' : '' ?>><?= $t('logs.filter.wrong') ?></option>
+            </select>
+        </label>
         <div class="logs-filters--buttons">
             <button type="submit" class="panel-button is-primary">
                 <i class="fa-solid fa-filter" aria-hidden="true"></i>
@@ -76,8 +84,9 @@ $pageUrl = fn(array $more = []): string => $e(
             // an action the platform refused: the message is still in the chat, so the line says "not deleted" and why
             $failure = $event->getFailure();
             $actionLabel = $t(($failure === null ? 'logs.action.' : 'logs.failed.') . $action);
+            $isWrong = $event->isWrong();
             ?>
-            <li class="logs-event is-<?= $e($action) ?><?= $failure === null ? '' : ' is-failed' ?>">
+            <li class="logs-event is-<?= $e($action) ?><?= $failure === null ? '' : ' is-failed' ?><?= $isWrong ? ' is-wrong' : '' ?>">
                 <details>
                     <?php // one line: what happened, to whom, the message and when; a click opens the rest ?>
                     <summary class="logs-event--row">
@@ -91,9 +100,19 @@ $pageUrl = fn(array $more = []): string => $e(
                             <span class="logs-event--author" title="<?= $author ?>"><?= $author ?></span>
                         <?php endif; ?>
                         <?php if ($event->getContent() === null): ?>
-                            <span class="logs-event--text is-gone"><?= $t('logs.no_content') ?></span>
+                            <span class="logs-event--text is-gone">
+                                <?php if ($isWrong): ?>
+                                    <span class="logs-event--wrong-badge"><?= $t('logs.feedback.badge') ?></span>
+                                <?php endif; ?>
+                                <?= $t('logs.no_content') ?>
+                            </span>
                         <?php else: ?>
-                            <span class="logs-event--text"><?= $e($event->getContent()) ?></span>
+                            <span class="logs-event--text">
+                                <?php if ($isWrong): ?>
+                                    <span class="logs-event--wrong-badge"><?= $t('logs.feedback.badge') ?></span>
+                                <?php endif; ?>
+                                <?= $e($event->getContent()) ?>
+                            </span>
                         <?php endif; ?>
                         <span class="logs-event--category"><?= $t('category.' . $event->getCategory()) ?></span>
                         <?php if ($createdAt !== null): ?>
@@ -103,11 +122,23 @@ $pageUrl = fn(array $more = []): string => $e(
                         <i class="fa-solid fa-chevron-down logs-event--chevron" aria-hidden="true"></i>
                     </summary>
                     <?php include __DIR__ . '/../components/log-event-details.html.php'; ?>
-                    <?php // its own address, to send to another moderator ?>
-                    <a href="/app/logs/<?= (int) $event->getId() ?>" class="logs-event--open">
-                        <?= $t('logs.event.open') ?>
-                        <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-                    </a>
+                    <div class="logs-event--footer">
+                        <?php // its own address, to send to another moderator ?>
+                        <a href="/app/logs/<?= (int) $event->getId() ?>" class="logs-event--open">
+                            <?= $t('logs.event.open') ?>
+                            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                        </a>
+                        <form method="post" action="/app/logs/feedback" class="logs-event--feedback">
+                            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
+                            <input type="hidden" name="event" value="<?= (int) $event->getId() ?>" />
+                            <input type="hidden" name="wrong" value="<?= $isWrong ? '0' : '1' ?>" />
+                            <input type="hidden" name="back" value="<?= $pageUrl() ?>" />
+                            <button type="submit" class="logs-event--feedback-btn<?= $isWrong ? ' is-marked' : '' ?>">
+                                <i class="fa-solid <?= $isWrong ? 'fa-rotate-left' : 'fa-circle-xmark' ?>" aria-hidden="true"></i>
+                                <?= $t($isWrong ? 'logs.feedback.unmark' : 'logs.feedback.mark') ?>
+                            </button>
+                        </form>
+                    </div>
                 </details>
             </li>
         <?php endforeach; ?>

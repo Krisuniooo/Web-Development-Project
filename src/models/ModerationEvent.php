@@ -26,6 +26,8 @@ final class ModerationEvent
         private ?DateTimeImmutable $createdAt = null,
         // why the action did not happen, or null when it did
         private ?string $failure = null,
+        // whether a moderator marked this decision as a false positive
+        private bool $isWrong = false,
     ) {
     }
 
@@ -102,5 +104,10 @@ final class ModerationEvent
     public function getFailure(): ?string
     {
         return $this->failure;
+    }
+
+    public function isWrong(): bool
+    {
+        return $this->isWrong;
     }
 }

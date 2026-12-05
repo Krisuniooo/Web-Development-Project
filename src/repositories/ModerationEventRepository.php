@@ -20,7 +20,7 @@ final class ModerationEventRepository
 
     /**
      * The events from the channels of one server, newest first; with $beforeId only those older than that event.
-     * A channel, a category or an action narrows the list to the events with it.
+     * A channel, a category, an action or $onlyWrong narrows the list to matching events.
      *
      * @return list<ModerationEvent>
      */
@@ -32,6 +32,7 @@ final class ModerationEventRepository
         ?string $platformChannelId = null,
         ?string $category = null,
         ?string $action = null,
+        bool $onlyWrong = false,
     ): array {
         $conditions = ['servers.platform = :platform', 'servers.platform_server_id = :platform_server_id'];
         $parameters = ['platform' => $platform, 'platform_server_id' => $platformServerId, 'limit' => $limit];
@@ -49,6 +50,10 @@ final class ModerationEventRepository
                 $conditions[] = $condition;
                 $parameters[$name] = $value;
             }
+        }
+
+        if ($onlyWrong) {
+            $conditions[] = 'moderation_events.is_wrong = TRUE';
         }
 
         $statement = $this->pdo->prepare(
@@ -235,7 +240,7 @@ final class ModerationEventRepository
 
     /**
      * How many enforced offences (delete or timeout) an author has on one channel within the last $windowMinutes minutes,
-     * used to escalate repeat offenders. Observe-only flags do not count toward punishment escalation.
+     * used to escalate repeat offenders. Observe-only flags and decisions marked wrong by a moderator do not count.
      */
     public function countRecentByAuthor(int $channelId, string $authorPlatformId, int $windowMinutes): int
     {
@@ -245,6 +250,7 @@ final class ModerationEventRepository
              WHERE channel_id = :channel_id
                AND author_platform_id = :author_platform_id
                AND action IN ('delete', 'timeout')
+               AND NOT is_wrong
                AND created_at > now() - make_interval(mins => :minutes)",
         );
         $statement->bindValue('channel_id', $channelId, PDO::PARAM_INT);
@@ -253,6 +259,80 @@ final class ModerationEventRepository
         $statement->execute();
 
         return (int) $statement->fetchColumn();
+    }
+
+    /**
+     * Marks or unmarks one event as a wrong decision (false positive), scoped strictly to the chosen server.
+     * Returns whether a matching event was updated.
+     */
+    public function setWrong(int $eventId, string $platform, string $platformServerId, bool $isWrong): bool
+    {
+        $statement = $this->pdo->prepare(
+            'UPDATE moderation_events
+             SET is_wrong = :is_wrong,
+                 marked_wrong_at = CASE WHEN :is_wrong_ts THEN now() ELSE NULL END
+             FROM channels
+             JOIN servers ON servers.id = channels.server_id
+             WHERE moderation_events.id = :id
+               AND moderation_events.channel_id = channels.id
+               AND servers.platform = :platform
+               AND servers.platform_server_id = :platform_server_id',
+        );
+        $statement->bindValue('id', $eventId, PDO::PARAM_INT);
+        $statement->bindValue('is_wrong', $isWrong, PDO::PARAM_BOOL);
+        $statement->bindValue('is_wrong_ts', $isWrong, PDO::PARAM_BOOL);
+        $statement->bindValue('platform', $platform);
+        $statement->bindValue('platform_server_id', $platformServerId);
+        $statement->execute();
+
+        return $statement->rowCount() === 1;
+    }
+
+    /**
+     * Decisions marked wrong by moderators whose message text has not been stripped yet, newest first,
+     * for exporting false positives to tune questions and thresholds (bin/export-feedback.php).
+     *
+     * @return list<array{id: int, text: string, category: string, level: string, model: string, score: ?float, language: string}>
+     */
+    public function findWrongWithContent(?string $language = null, ?string $model = null): array
+    {
+        $conditions = ['moderation_events.is_wrong = TRUE', 'moderation_events.content IS NOT NULL'];
+        $params = [];
+
+        if ($language !== null) {
+            $conditions[] = 'channels.language = CAST(:language AS chat_language)';
+            $params['language'] = $language;
+        }
+
+        if ($model !== null) {
+            $conditions[] = 'moderation_events.model = :model';
+            $params['model'] = $model;
+        }
+
+        $statement = $this->pdo->prepare(
+            'SELECT moderation_events.id,
+                    moderation_events.content,
+                    CAST(moderation_events.category AS TEXT) AS category,
+                    CAST(moderation_events.level AS TEXT) AS level,
+                    moderation_events.model,
+                    moderation_events.score,
+                    CAST(channels.language AS TEXT) AS language
+             FROM moderation_events
+             JOIN channels ON channels.id = moderation_events.channel_id
+             WHERE ' . implode(' AND ', $conditions) . '
+             ORDER BY moderation_events.marked_wrong_at DESC NULLS LAST, moderation_events.id DESC',
+        );
+        $statement->execute($params);
+
+        return array_map(fn(array $row): array => [
+            'id' => (int) $row['id'],
+            'text' => $row['content'],
+            'category' => $row['category'],
+            'level' => $row['level'],
+            'model' => $row['model'],
+            'score' => $row['score'] === null ? null : (float) $row['score'],
+            'language' => $row['language'],
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /** Saves what the bot did about a message, or tried to do. */
@@ -319,6 +399,7 @@ final class ModerationEventRepository
             $row['score'] === null ? null : (float) $row['score'],
             new DateTimeImmutable($row['created_at']),
             $row['failure'],
+            (bool) ($row['is_wrong'] ?? false),
         );
     }
 }
