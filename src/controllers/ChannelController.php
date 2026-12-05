@@ -249,15 +249,28 @@ final class ChannelController extends AbstractPanelController
         $postedTimeout = filter_var($_POST['timeoutSeconds'] ?? null, FILTER_VALIDATE_INT);
         $hasValidTimeout = !isset($_POST['timeoutSeconds'])
             || (is_int($postedTimeout) && in_array($postedTimeout, self::TIMEOUT_DURATIONS, true));
+        $postedEscalation = filter_var($_POST['escalationAfter'] ?? null, FILTER_VALIDATE_INT);
+        $hasValidEscalation = !isset($_POST['escalationAfter'])
+            || (is_int($postedEscalation) && in_array($postedEscalation, self::ESCALATION_THRESHOLDS, true));
+        $postedWindow = filter_var($_POST['escalationWindowMinutes'] ?? null, FILTER_VALIDATE_INT);
+        $hasValidWindow = !isset($_POST['escalationWindowMinutes'])
+            || (is_int($postedWindow) && in_array($postedWindow, self::ESCALATION_WINDOWS, true));
         $savedChannelId = null;
 
         try {
             $repository = new ChannelRepository($this->database());
             $channel = $this->postedChannel($repository, $user['platform'], $managedServer['id']);
-            $rules = $channel === null || !$hasValidTimeout ? null : $this->postedRules($channel->getId(), $posted);
+            $rules = $channel === null || !$hasValidTimeout || !$hasValidEscalation || !$hasValidWindow
+                ? null
+                : $this->postedRules($channel->getId(), $posted);
 
             if ($rules !== null) {
-                $repository->saveRules($rules, is_int($postedTimeout) ? $postedTimeout : null);
+                $repository->saveRules(
+                    $rules,
+                    is_int($postedTimeout) ? $postedTimeout : null,
+                    is_int($postedEscalation) ? $postedEscalation : null,
+                    is_int($postedWindow) ? $postedWindow : null,
+                );
                 $savedChannelId = $channel->getId();
             }
         } catch (RuntimeException $exception) {

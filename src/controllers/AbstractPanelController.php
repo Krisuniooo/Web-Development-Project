@@ -27,6 +27,10 @@ abstract class AbstractPanelController extends AppController
     ];
     // timeout presets in seconds (1 min, 5 min, 10 min, 1 h, 24 h), matching channels.timeout_seconds CHECK
     protected const TIMEOUT_DURATIONS = [60, 300, 600, 3600, 86400];
+    // repeat-offender escalation: 0 = off, or escalate Delete -> Timeout on the 2nd, 3rd or 5th offence in the window
+    protected const ESCALATION_THRESHOLDS = [0, 2, 3, 5];
+    // rolling window in minutes (10 min, 1 h, 24 h, 7 d), matching channels.escalation_window_minutes CHECK
+    protected const ESCALATION_WINDOWS = [10, 60, 1440, 10080];
     // the longest message Discord allows without Nitro
     protected const TEST_MAX_LENGTH = 2000;
 

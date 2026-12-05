@@ -62,10 +62,37 @@
                             </div>
                         </div>
                     <?php endforeach; ?>
-                    <div class="limits-timeout">
+                    <div class="limits-setting limits-escalation">
+                        <div>
+                            <span class="limits-rule--name"><?= $t('limits.escalation') ?></span>
+                            <p class="limits-setting--hint"><?= $t('limits.escalation_hint') ?></p>
+                        </div>
+                        <div class="limits-choices is-escalation" role="radiogroup" aria-label="<?= $t('limits.escalation') ?>">
+                            <?php foreach ($limits['escalationThresholds'] as $count): ?>
+                                <label class="limits-choice">
+                                    <input type="radio" name="escalationAfter" value="<?= (int) $count ?>"<?= $channel->getEscalationAfter() === $count ? ' checked' : '' ?> required />
+                                    <span><?= $t('escalation.' . $count) ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <div class="limits-setting limits-window">
+                        <div>
+                            <span class="limits-rule--name"><?= $t('limits.escalation_window') ?></span>
+                        </div>
+                        <div class="limits-choices is-window" role="radiogroup" aria-label="<?= $t('limits.escalation_window') ?>">
+                            <?php foreach ($limits['escalationWindows'] as $minutes): ?>
+                                <label class="limits-choice">
+                                    <input type="radio" name="escalationWindowMinutes" value="<?= (int) $minutes ?>"<?= $channel->getEscalationWindowMinutes() === $minutes ? ' checked' : '' ?> required />
+                                    <span><?= $t('window.' . $minutes) ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <div class="limits-setting limits-timeout">
                         <div>
                             <span class="limits-rule--name"><?= $t('limits.timeout') ?></span>
-                            <p class="limits-timeout--hint"><?= $t('limits.timeout_hint') ?></p>
+                            <p class="limits-setting--hint"><?= $t('limits.timeout_hint') ?></p>
                         </div>
                         <div class="limits-choices is-timeout" role="radiogroup" aria-label="<?= $t('limits.timeout') ?>">
                             <?php foreach ($limits['timeoutDurations'] as $seconds): ?>

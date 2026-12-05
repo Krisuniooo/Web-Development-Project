@@ -520,9 +520,16 @@ final class PanelController extends AbstractPanelController
 
     /**
      * Each channel of the chosen server with its rule for every category, or null for the channels when the database
-     * does not answer; and the levels, actions and timeout durations to choose from.
+     * does not answer; and the levels, actions, timeout durations and escalation choices.
      *
-     * @return array{channels: list<array{channel: Channel, rules: array<string, ChannelRule>}>|null, levels: list<string>, actions: list<string>, timeoutDurations: list<int>}
+     * @return array{
+     *     channels: list<array{channel: Channel, rules: array<string, ChannelRule>}>|null,
+     *     levels: list<string>,
+     *     actions: list<string>,
+     *     timeoutDurations: list<int>,
+     *     escalationThresholds: list<int>,
+     *     escalationWindows: list<int>,
+     * }
      */
     private function channelLimits(string $platform, string $serverId): array
     {
@@ -553,6 +560,8 @@ final class PanelController extends AbstractPanelController
             'levels' => $this->ruleLevels(),
             'actions' => self::RULE_ACTIONS,
             'timeoutDurations' => self::TIMEOUT_DURATIONS,
+            'escalationThresholds' => self::ESCALATION_THRESHOLDS,
+            'escalationWindows' => self::ESCALATION_WINDOWS,
         ];
     }
 
