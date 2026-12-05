@@ -105,7 +105,7 @@ final class PanelController extends AbstractPanelController
         $user = $this->requireLogin();
 
         // the browser says where the click came from; a link on another site, or an address typed in, is not this page
-        if (($_SERVER['HTTP_SEC_FETCH_SITE'] ?? null) !== 'same-origin') {
+        if (!$this->isSameOriginNavigation()) {
             $this->redirect('/app/servers');
         }
 

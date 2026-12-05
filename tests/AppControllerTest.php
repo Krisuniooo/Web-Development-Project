@@ -54,6 +54,29 @@ final class AppControllerTest extends TestCase
         $this->assertSame(false, self::isSameOrigin(['HTTP_HOST' => 'chatwarden.example'], ''));
     }
 
+    public function testNavigationAcceptsSameOriginSecFetchSiteOrRefererFallback(): void
+    {
+        $appUrl = 'https://chatwarden.example';
+
+        $this->assertSame(true, self::isSameOriginNavigation(['HTTP_SEC_FETCH_SITE' => 'same-origin'], $appUrl));
+        $this->assertSame(true, self::isSameOriginNavigation(['HTTP_REFERER' => 'https://chatwarden.example/app/servers'], $appUrl));
+        $this->assertSame(true, self::isSameOriginNavigation(['HTTP_REFERER' => 'https://chatwarden.example:443/app/servers'], $appUrl));
+        $this->assertSame(true, self::isSameOriginNavigation(['HTTP_REFERER' => 'http://localhost:8080/app/servers'], 'http://localhost:8080'));
+    }
+
+    public function testNavigationRefusesCrossSiteOrMismatchedReferer(): void
+    {
+        $appUrl = 'https://chatwarden.example';
+
+        $this->assertSame(false, self::isSameOriginNavigation(['HTTP_SEC_FETCH_SITE' => 'cross-site', 'HTTP_REFERER' => 'https://chatwarden.example/app/servers'], $appUrl));
+        $this->assertSame(false, self::isSameOriginNavigation(['HTTP_SEC_FETCH_SITE' => 'none', 'HTTP_REFERER' => 'https://chatwarden.example/app/servers'], $appUrl));
+        $this->assertSame(false, self::isSameOriginNavigation(['HTTP_REFERER' => 'http://chatwarden.example/app/servers'], $appUrl));
+        $this->assertSame(false, self::isSameOriginNavigation(['HTTP_REFERER' => 'https://chatwarden.example.evil.example/app/servers'], $appUrl));
+        $this->assertSame(false, self::isSameOriginNavigation(['HTTP_REFERER' => 'https://evil.example@chatwarden.example/app/servers'], $appUrl));
+        $this->assertSame(false, self::isSameOriginNavigation(['HTTP_REFERER' => 'https://chatwarden.example:8443/app/servers'], $appUrl));
+        $this->assertSame(false, self::isSameOriginNavigation([], $appUrl));
+    }
+
     public function testRequestOverHttpsKeepsCookiesOffPlainHttp(): void
     {
         $this->assertSame(true, self::isHttps(['HTTPS' => 'on'], 'http://localhost:8080'));
@@ -149,6 +172,18 @@ final class AppControllerTest extends TestCase
         );
     }
 
+    private static function isSameOriginNavigation(array $headers, string $appUrl = 'https://chatwarden.example'): bool
+    {
+        return self::withAppUrl(
+            $appUrl,
+            fn(): bool => self::withServer(
+                ['HTTP_SEC_FETCH_SITE', 'HTTP_REFERER', 'HTTP_HOST', 'HTTPS'],
+                $headers,
+                fn(): bool => (new ExposedController())->sameOriginNavigation(),
+            ),
+        );
+    }
+
     /** Runs the check with this APP_URL, then puts the real one back. */
     private static function isHttps(array $server, string $appUrl): bool
     {
@@ -230,6 +265,11 @@ final class ExposedController extends AppController
     public function sameOrigin(): bool
     {
         return $this->isSameOriginRequest();
+    }
+
+    public function sameOriginNavigation(): bool
+    {
+        return $this->isSameOriginNavigation();
     }
 
     public function https(): bool

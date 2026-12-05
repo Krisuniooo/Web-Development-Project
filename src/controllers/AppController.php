@@ -128,6 +128,25 @@ abstract class AppController
     }
 
     /**
+     * Whether a link click came from this site, for a GET step that cannot be a POST form (such as one that redirects
+     * to another site's consent screen under form-action 'self'). Trusts Sec-Fetch-Site when present, and falls back
+     * to a same-origin Referer for older browsers or proxies that strip Sec-Fetch-Site.
+     */
+    protected function isSameOriginNavigation(): bool
+    {
+        $fetchSite = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? null;
+
+        if ($fetchSite !== null) {
+            return $fetchSite === 'same-origin';
+        }
+
+        $referer = $_SERVER['HTTP_REFERER'] ?? null;
+        $expected = $this->expectedOrigin();
+
+        return is_string($referer) && $expected !== null && $this->urlOrigin($referer) === $expected;
+    }
+
+    /**
      * The active session's CSRF token, created once per login. Call only when a session is already active,
      * so public pages never set a session cookie for visitors who are not logged in.
      */
@@ -163,21 +182,38 @@ abstract class AppController
         $appUrl = trim((string) getenv('APP_URL'));
 
         if ($appUrl !== '') {
-            $parts = parse_url($appUrl);
-            $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-            $host = strtolower((string) ($parts['host'] ?? ''));
+            $origin = $this->urlOrigin($appUrl);
 
-            if (in_array($scheme, ['http', 'https'], true) && $host !== '') {
-                $port = $parts['port'] ?? null;
-                $isDefaultPort = ($scheme === 'http' && $port === 80) || ($scheme === 'https' && $port === 443);
-
-                return $scheme . '://' . $host . ($port !== null && !$isDefaultPort ? ':' . $port : '');
+            if ($origin !== null) {
+                return $origin;
             }
         }
 
         $host = strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? '')));
 
         return $host === '' ? null : ($this->isHttps() ? 'https://' : 'http://') . $host;
+    }
+
+    /** The scheme, host and non-default port of an http(s) URL without credentials, or null when it is not one. */
+    private function urlOrigin(string $url): ?string
+    {
+        $parts = parse_url($url);
+
+        if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+
+        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+            return null;
+        }
+
+        $port = $parts['port'] ?? null;
+        $isDefaultPort = ($scheme === 'http' && $port === 80) || ($scheme === 'https' && $port === 443);
+
+        return $scheme . '://' . $host . ($port !== null && !$isDefaultPort ? ':' . $port : '');
     }
 
     protected function endSession(): void
