@@ -19,6 +19,8 @@ final class AuthController extends AppController
 {
     // random bytes in the state of a login: enough that nobody guesses it
     private const STATE_BYTES = 16;
+    private const PROVIDER_DISCORD = 'discord';
+    private const PROVIDER_TWITCH = 'twitch';
     // what a state was made for: someone logging in, or the bot's account agreeing to act as the bot
     private const PURPOSE_LOGIN = 'login';
     private const PURPOSE_BOT = 'bot';
@@ -50,14 +52,14 @@ final class AuthController extends AppController
             // someone who already agreed goes straight back, without the consent screen
             'prompt' => 'none',
             'redirect_uri' => $this->discordRedirectUri(),
-            'state' => $this->newState(),
+            'state' => $this->newState(self::PROVIDER_DISCORD),
         ]));
     }
 
     /** Discord sends the browser back here, with a code or with the reason there is none. */
     public function discordCallback(): void
     {
-        [$code, $error] = $this->returnedCode();
+        [$code, $error] = $this->returnedCode(self::PROVIDER_DISCORD);
 
         if ($code === null) {
             $this->redirect('/login?error=' . $error);
@@ -88,7 +90,7 @@ final class AuthController extends AppController
             $this->redirect('/login?error=not_configured');
         }
 
-        $this->redirect(TwitchClient::fromEnvironment()->authorizeUrl($this->newState(self::PURPOSE_LOGIN)));
+        $this->redirect(TwitchClient::fromEnvironment()->authorizeUrl($this->newState(self::PROVIDER_TWITCH, self::PURPOSE_LOGIN)));
     }
 
     /**
@@ -103,7 +105,7 @@ final class AuthController extends AppController
             $this->redirect(self::BOT_RESULT_URL . 'not_configured');
         }
 
-        $this->redirect(TwitchClient::fromEnvironment()->botAuthorizeUrl($this->newState(self::PURPOSE_BOT)));
+        $this->redirect(TwitchClient::fromEnvironment()->botAuthorizeUrl($this->newState(self::PROVIDER_TWITCH, self::PURPOSE_BOT)));
     }
 
     /**
@@ -121,7 +123,7 @@ final class AuthController extends AppController
             $this->redirect('/app/servers');
         }
 
-        $this->redirect(TwitchClient::fromEnvironment()->connectAuthorizeUrl($this->newState(self::PURPOSE_CONNECT)));
+        $this->redirect(TwitchClient::fromEnvironment()->connectAuthorizeUrl($this->newState(self::PROVIDER_TWITCH, self::PURPOSE_CONNECT)));
     }
 
     /** What happened to the bot's account, said in words; the page can be opened again without doing anything twice. */
@@ -157,11 +159,7 @@ final class AuthController extends AppController
     /** Twitch sends the browser back here, with a code or with the reason there is none. */
     public function twitchCallback(): void
     {
-        $this->startSession();
-        // what the browser went to Twitch for, which also says where it goes back to when Twitch sent no code
-        $purpose = $_SESSION['oauth_purpose'] ?? self::PURPOSE_LOGIN;
-        unset($_SESSION['oauth_purpose']);
-        [$code, $error] = $this->returnedCode();
+        [$code, $error, $purpose] = $this->returnedCode(self::PROVIDER_TWITCH);
 
         if ($code === null) {
             $this->twitchFailed($purpose, $error);
@@ -221,13 +219,15 @@ final class AuthController extends AppController
         $this->redirect('/');
     }
 
-    /** The state of a new login, remembered in the session with what it is for: the platform sends it back with the user. */
-    private function newState(string $purpose = self::PURPOSE_LOGIN): string
+    /** The state of a new OAuth step, bound in the session to the platform and purpose it was made for. */
+    private function newState(string $provider, string $purpose = self::PURPOSE_LOGIN): string
     {
         $this->startSession();
-        $_SESSION['oauth_purpose'] = $purpose;
+        $state = bin2hex(random_bytes(self::STATE_BYTES));
+        $_SESSION['oauth_state'] = ['value' => $state, 'provider' => $provider, 'purpose' => $purpose];
+        unset($_SESSION['oauth_purpose']);
 
-        return $_SESSION['oauth_state'] = bin2hex(random_bytes(self::STATE_BYTES));
+        return $state;
     }
 
     /** Back to where the step Twitch did not finish began, with why: "cancelled" when the person said no, or "failed". */
@@ -419,32 +419,38 @@ final class AuthController extends AppController
     }
 
     /**
-     * The one-time code a platform sent back with the user, or why there is none: "cancelled" when they said no,
-     * and "failed" for a return that does not belong to a login started in this browser, and for one without a code.
+     * The one-time code a platform sent back with the user, its purpose, or why there is none: "cancelled" when they
+     * said no, and "failed" for a return that does not match a step started in this browser for this platform, and
+     * for one without a code.
      *
-     * @return array{string, null}|array{null, 'cancelled'|'failed'}
+     * @return array{string, null, string}|array{null, 'cancelled'|'failed', string}
      */
-    private function returnedCode(): array
+    private function returnedCode(string $provider): array
     {
         $this->startSession();
 
-        $expected = $_SESSION['oauth_state'] ?? null;
+        $saved = $_SESSION['oauth_state'] ?? null;
         $state = $_GET['state'] ?? null;
-        // a state works once, so a copied link cannot be replayed
-        unset($_SESSION['oauth_state']);
+        $expected = is_array($saved) ? ($saved['value'] ?? null) : null;
+        $savedProvider = is_array($saved) ? ($saved['provider'] ?? null) : null;
+        $purpose = is_array($saved) && is_string($saved['purpose'] ?? null) ? $saved['purpose'] : self::PURPOSE_LOGIN;
 
-        // the state proves this return belongs to a login started in this browser
-        if (!is_string($expected) || !is_string($state) || !hash_equals($expected, $state)) {
-            return [null, 'failed'];
+        // the state proves this return belongs to a step started in this browser for this platform;
+        // an unmatched return never consumes or exposes an in-flight step's state or purpose
+        if (!is_string($expected) || !is_string($state) || $savedProvider !== $provider || !hash_equals($expected, $state)) {
+            return [null, 'failed', self::PURPOSE_LOGIN];
         }
 
+        // a matched state works once, so a copied link cannot be replayed
+        unset($_SESSION['oauth_state']);
+
         if (isset($_GET['error'])) {
-            return [null, $_GET['error'] === 'access_denied' ? 'cancelled' : 'failed'];
+            return [null, $_GET['error'] === 'access_denied' ? 'cancelled' : 'failed', $purpose];
         }
 
         $code = $_GET['code'] ?? null;
 
-        return is_string($code) && $code !== '' ? [$code, null] : [null, 'failed'];
+        return is_string($code) && $code !== '' ? [$code, null, $purpose] : [null, 'failed', $purpose];
     }
 
     /**
