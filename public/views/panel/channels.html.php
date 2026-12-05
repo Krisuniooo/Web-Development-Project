@@ -155,38 +155,82 @@
                                 </button>
                             </div>
                         </form>
-                    <?php elseif ($item['languages'] === []): ?>
-                        <?php // a model without settings has nothing to choose from, so only the saved language is shown ?>
-                        <div class="panel-card--body">
-                            <div class="channels-setting">
-                                <span class="channels-setting--label"><?= $t('channels.language') ?></span>
-                                <span class="channels-setting--value"><?= $t('language.' . $channel->getLanguage()) ?></span>
-                            </div>
-                        </div>
                     <?php else: ?>
-                        <form method="post" action="/app/channels/language" class="panel-card--body">
-                            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
-                            <input type="hidden" name="channel" value="<?= $channel->getId() ?>" />
-                            <div class="channels-setting">
-                                <label for="channels-language-<?= (int) $slot ?>" class="channels-setting--label"><?= $t('channels.language') ?></label>
-                                <div class="channels-setting--control">
-                                    <select id="channels-language-<?= (int) $slot ?>" name="language" class="channels-setting--select">
-                                        <?php foreach ($item['languages'] as $code): ?>
-                                            <option value="<?= $e($code) ?>"<?= $code === $channel->getLanguage() ? ' selected' : '' ?>><?= $t('language.' . $code) ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                    <?php $isSaved = $channel->getId() === $savedChannelId; ?>
-                                    <?php // just saved: a tick replaces the text for a moment ?>
-                                    <button type="submit" class="panel-button is-tonal<?= $isSaved ? ' is-saved' : '' ?>">
-                                        <span class="panel-button--text"><?= $t('channels.save') ?></span>
-                                        <i class="fa-solid fa-check panel-button--check" aria-hidden="true"></i>
-                                    </button>
+                        <?php
+                        $isLanguageSaved = $channel->getId() === $savedChannelId && ($savedField === 'language' || $savedField === null);
+                        $isModelSaved = $channel->getId() === $savedChannelId && $savedField === 'model';
+                        ?>
+                        <div class="panel-card--body">
+                            <?php if ($item['languages'] === []): ?>
+                                <?php // a model without settings has nothing to choose from, so only the saved language is shown ?>
+                                <div class="channels-setting">
+                                    <span class="channels-setting--label"><?= $t('channels.language') ?></span>
+                                    <span class="channels-setting--value"><?= $t('language.' . $channel->getLanguage()) ?></span>
                                 </div>
-                                <?php if ($isSaved): ?>
-                                    <span class="panel-hidden" role="status"><?= $t('channels.saved') ?></span>
-                                <?php endif; ?>
-                            </div>
-                        </form>
+                            <?php else: ?>
+                                <form method="post" action="/app/channels/language" class="channels-setting">
+                                    <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
+                                    <input type="hidden" name="channel" value="<?= $channel->getId() ?>" />
+                                    <label for="channels-language-<?= (int) $slot ?>" class="channels-setting--label"><?= $t('channels.language') ?></label>
+                                    <div class="channels-setting--control">
+                                        <select id="channels-language-<?= (int) $slot ?>" name="language" class="channels-setting--select">
+                                            <?php foreach ($item['languages'] as $code): ?>
+                                                <option value="<?= $e($code) ?>"<?= $code === $channel->getLanguage() ? ' selected' : '' ?>><?= $t('language.' . $code) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <?php // just saved: a tick replaces the text for a moment ?>
+                                        <button type="submit" class="panel-button is-tonal<?= $isLanguageSaved ? ' is-saved' : '' ?>">
+                                            <span class="panel-button--text"><?= $t('channels.save') ?></span>
+                                            <i class="fa-solid fa-check panel-button--check" aria-hidden="true"></i>
+                                        </button>
+                                    </div>
+                                    <?php if ($isLanguageSaved): ?>
+                                        <span class="panel-hidden" role="status"><?= $t('channels.saved') ?></span>
+                                    <?php endif; ?>
+                                </form>
+                            <?php endif; ?>
+
+                            <?php if (count($item['modelChoices']) > 1): ?>
+                                <form method="post" action="/app/models/model" class="channels-setting channels-setting--divided">
+                                    <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
+                                    <input type="hidden" name="channel" value="<?= $channel->getId() ?>" />
+                                    <div>
+                                        <label for="channels-model-<?= (int) $slot ?>" class="channels-setting--label"><?= $t('models.choose') ?></label>
+                                        <p class="channels-setting--hint">
+                                            <?= $t('models.languages') ?>: <?= implode(', ', array_map(fn(string $code): string => $t('language.' . $code), $item['languages'])) ?>
+                                        </p>
+                                    </div>
+                                    <div class="channels-setting--control">
+                                        <select id="channels-model-<?= (int) $slot ?>" name="model" class="channels-setting--select">
+                                            <?php foreach ($item['modelChoices'] as $choice): ?>
+                                                <?php // a model without questions in the channel's language cannot be chosen, and says why ?>
+                                                <?php $sizeSuffix = $choice['size'] !== null ? ' · ' . $choice['size'] : ''; ?>
+                                                <option value="<?= $e($choice['slug']) ?>"<?= $choice['slug'] === $channel->getModel() ? ' selected' : '' ?><?= $choice['isForLanguage'] ? '' : ' disabled' ?>>
+                                                    <?= $e($choice['label'] . $sizeSuffix) ?><?= $choice['isForLanguage'] ? '' : ' (' . $t('models.other_language') . ')' ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <button type="submit" class="panel-button is-tonal<?= $isModelSaved ? ' is-saved' : '' ?>">
+                                            <span class="panel-button--text"><?= $t('channels.save') ?></span>
+                                            <i class="fa-solid fa-check panel-button--check" aria-hidden="true"></i>
+                                        </button>
+                                    </div>
+                                    <?php if ($isModelSaved): ?>
+                                        <span class="panel-hidden" role="status"><?= $t('models.saved') ?></span>
+                                    <?php endif; ?>
+                                </form>
+                            <?php else: ?>
+                                <div class="channels-setting channels-setting--divided">
+                                    <span class="channels-setting--label"><?= $t('models.model') ?></span>
+                                    <span class="channels-setting--value">
+                                        <?= $e($item['modelLabel']) ?>
+                                        <?php if ($item['modelSize'] !== null): ?>
+                                            <span class="channels-setting--size"><?= $e($item['modelSize']) ?></span>
+                                        <?php endif; ?>
+                                    </span>
+                                </div>
+                            <?php endif; ?>
+                        </div>
                     <?php endif; ?>
                 </li>
             <?php endif; ?>

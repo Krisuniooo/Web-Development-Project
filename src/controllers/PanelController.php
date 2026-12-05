@@ -50,7 +50,7 @@ final class PanelController extends AbstractPanelController
     // as long as authors are kept
     private const AUTHOR_HISTORY_DAYS = ModerationEventRepository::KEEP_CONTENT_DAYS;
 
-    /** @var array{notice: mixed, savedChannelId: mixed}|null flash values taken before closing the session early */
+    /** @var array{notice: mixed, savedChannelId: mixed, savedField: mixed}|null flash values taken before closing the session early */
     private ?array $flash = null;
 
     /** The only section open before a server is chosen. */
@@ -251,11 +251,9 @@ final class PanelController extends AbstractPanelController
 
     public function models(): void
     {
-        [$user, $managedServer] = $this->requireManagedServer();
-
-        $this->renderSection('models', $user, $managedServer, [
-            'modelChannels' => $this->modelChannels($user['platform'], $managedServer['id']),
-        ]);
+        $this->requireManagedServer();
+        // model selection lives inside each channel card now; keep the old link working
+        $this->redirect('/app/channels');
     }
 
     public function limits(): void
@@ -354,7 +352,7 @@ final class PanelController extends AbstractPanelController
         }
 
         // what the last form did, shown once
-        ['notice' => $notice, 'savedChannelId' => $savedChannelId] = $this->takeFlash();
+        ['notice' => $notice, 'savedChannelId' => $savedChannelId, 'savedField' => $savedField] = $this->takeFlash();
 
         $this->render('panel', $data + [
             'pageTitle' => $pageTitle ?? $this->lang()->text($navigation[$section]['name']),
@@ -366,6 +364,7 @@ final class PanelController extends AbstractPanelController
             'managedServer' => $managedServer,
             'notice' => is_string($notice['text'] ?? null) ? ['text' => $notice['text'], 'isError' => ($notice['isError'] ?? false) === true] : null,
             'savedChannelId' => is_int($savedChannelId) ? $savedChannelId : null,
+            'savedField' => is_string($savedField) ? $savedField : null,
         ]);
     }
 
@@ -425,7 +424,7 @@ final class PanelController extends AbstractPanelController
      *         checked: int,
      *         acted: int,
      *         failed: int,
-     *         deletedByDay: list<array{day: string, count: int}>,
+     *         actionsByDay: list<array{day: string, deleted: int, flagged: int}>,
      *         channels: list<array{channel: Channel, model: string, checked: int, acted: int}>,
      *         categories: array<string, int>,
      *         authors: list<array{id: string, name: string, events: int, category: string, avatarUrl: ?string, initials: string, tone: int}>,
@@ -463,7 +462,7 @@ final class PanelController extends AbstractPanelController
                 'checked' => array_sum($checks),
                 'acted' => $summary['acted'],
                 'failed' => $summary['failed'],
-                'deletedByDay' => $events->deletedByDay($platform, $serverId, $days),
+                'actionsByDay' => $events->actionsByDay($platform, $serverId, $days),
                 'channels' => array_map(fn(Channel $channel): array => [
                     'channel' => $channel,
                     'model' => $offers[$channel->getModel()]['label'] ?? $channel->getModel(),
@@ -504,7 +503,7 @@ final class PanelController extends AbstractPanelController
      * Reads and clears the one-time flash values from the session once per request, so a section that closes
      * the session early still renders any pending notice and removes it from the session.
      *
-     * @return array{notice: mixed, savedChannelId: mixed}
+     * @return array{notice: mixed, savedChannelId: mixed, savedField: mixed}
      */
     private function takeFlash(): array
     {
@@ -512,8 +511,9 @@ final class PanelController extends AbstractPanelController
             $this->flash = [
                 'notice' => $_SESSION['notice'] ?? null,
                 'savedChannelId' => $_SESSION['savedChannelId'] ?? null,
+                'savedField' => $_SESSION['savedField'] ?? null,
             ];
-            unset($_SESSION['notice'], $_SESSION['savedChannelId']);
+            unset($_SESSION['notice'], $_SESSION['savedChannelId'], $_SESSION['savedField']);
         }
 
         return $this->flash;
@@ -717,10 +717,16 @@ final class PanelController extends AbstractPanelController
     }
 
     /**
-     * Each place for a channel, with the channel there and the languages its model can use, or null while it is free.
-     * Null instead of the list when the database does not answer.
+     * Each place for a channel, with the channel there, the languages its model can use and the available models,
+     * or null while it is free. Null instead of the list when the database does not answer.
      *
-     * @return array<int, array{channel: Channel, languages: list<string>}|null>|null by slot
+     * @return array<int, array{
+     *     channel: Channel,
+     *     languages: list<string>,
+     *     modelLabel: string,
+     *     modelSize: ?string,
+     *     modelChoices: list<array{slug: string, label: string, size: ?string, isForLanguage: bool}>,
+     * }|null>|null by slot
      */
     private function channelSlots(string $platform, string $serverId): ?array
     {
@@ -733,9 +739,23 @@ final class PanelController extends AbstractPanelController
         }
 
         $slots = array_fill_keys($this->channelSlotsOf($platform), null);
+        $offers = array_column(Config::load('models'), null, 'slug');
+        $availableModels = $this->availableModels();
 
         foreach ($channels as $channel) {
-            $slots[$channel->getSlot()] = ['channel' => $channel, 'languages' => $this->modelLanguages($channel->getModel())];
+            $slots[$channel->getSlot()] = [
+                'channel' => $channel,
+                'languages' => $this->modelLanguages($channel->getModel()),
+                // a model the home page does not list still shows, under the name the database has
+                'modelLabel' => $offers[$channel->getModel()]['label'] ?? $channel->getModel(),
+                'modelSize' => $offers[$channel->getModel()]['size'] ?? null,
+                'modelChoices' => array_map(fn(string $slug): array => [
+                    'slug' => $slug,
+                    'label' => $offers[$slug]['label'] ?? $slug,
+                    'size' => $offers[$slug]['size'] ?? null,
+                    'isForLanguage' => in_array($channel->getLanguage(), $this->modelLanguages($slug), true),
+                ], $availableModels),
+            ];
         }
 
         return $slots;
@@ -745,7 +765,7 @@ final class PanelController extends AbstractPanelController
      * What a free slot or a change offers: the channels to choose from, or null when Discord does not answer,
      * the languages of the default model, and the language chosen at the start: that of a connected channel, or else the page's.
      *
-     * @param array<int, array{channel: Channel, languages: list<string>}|null> $slots
+     * @param array<int, array{channel: Channel}|null> $slots
      * @return array{channels: list<array{id: string, name: string}>|null, languages: list<string>, language: string}
      */
     private function channelChoice(string $serverId, array $slots): array
@@ -766,43 +786,6 @@ final class PanelController extends AbstractPanelController
             'languages' => $languages,
             'language' => in_array($language, $languages, true) ? $language : ($languages[0] ?? ''),
         ];
-    }
-
-    /**
-     * Each channel with its model and the models to choose from; null when the database does not answer.
-     *
-     * @return list<array{
-     *     channel: Channel,
-     *     label: string,
-     *     size: ?string,
-     *     languages: list<string>,
-     *     choices: list<array{slug: string, label: string, isForLanguage: bool}>,
-     * }>|null
-     */
-    private function modelChannels(string $platform, string $serverId): ?array
-    {
-        try {
-            $channels = (new ChannelRepository($this->database()))->findForServer($platform, $serverId);
-        } catch (RuntimeException $exception) {
-            error_log('Panel could not read the channels: ' . $exception->getMessage());
-
-            return null;
-        }
-
-        $offers = array_column(Config::load('models'), null, 'slug');
-
-        return array_map(fn(Channel $channel): array => [
-            'channel' => $channel,
-            // a model the home page does not list still shows, under the name the database has
-            'label' => $offers[$channel->getModel()]['label'] ?? $channel->getModel(),
-            'size' => $offers[$channel->getModel()]['size'] ?? null,
-            'languages' => $this->modelLanguages($channel->getModel()),
-            'choices' => array_map(fn(string $slug): array => [
-                'slug' => $slug,
-                'label' => $offers[$slug]['label'] ?? $slug,
-                'isForLanguage' => in_array($channel->getLanguage(), $this->modelLanguages($slug), true),
-            ], $this->availableModels()),
-        ], $channels);
     }
 
     /**

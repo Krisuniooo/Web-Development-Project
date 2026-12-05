@@ -44,6 +44,7 @@ final class ChannelController extends AbstractPanelController
         if ($savedChannelId !== null) {
             // the channel's own button shows it, so no notice
             $_SESSION['savedChannelId'] = $savedChannelId;
+            $_SESSION['savedField'] = 'language';
         } else {
             $_SESSION['notice'] = ['text' => 'channels.save_error', 'isError' => true];
         }
@@ -107,11 +108,12 @@ final class ChannelController extends AbstractPanelController
         if ($savedChannelId !== null) {
             // the channel's own button shows it, so no notice
             $_SESSION['savedChannelId'] = $savedChannelId;
+            $_SESSION['savedField'] = 'model';
         } else {
             $_SESSION['notice'] = ['text' => 'models.save_error', 'isError' => true];
         }
 
-        $this->redirect('/app/models');
+        $this->redirect('/app/channels');
     }
 
     /** Connects a channel the bot can see to a free slot of the chosen server, with the default rules. */

@@ -5,6 +5,10 @@
   display: grid;
   gap: var(--space-1);
 }
+.channels-setting--divided {
+  padding-top: var(--space-2);
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+}
 
 .channels-setting--label {
   color: var(--color-text);
@@ -44,6 +48,11 @@
 .channels-setting--value {
   font-weight: 600;
 }
+.channels-setting--size {
+  margin-left: var(--space-1);
+  color: var(--color-muted);
+  font-size: var(--font-size-sm);
+}
 
 .channels-setting--select:focus-visible {
   outline: var(--focus-ring);
@@ -61,6 +70,6 @@
     width: 14rem;
   }
   .channels-setting--control .channels-setting--select {
-    width: 11rem;
+    width: 13rem;
   }
 }

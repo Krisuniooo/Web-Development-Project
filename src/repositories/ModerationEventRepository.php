@@ -134,12 +134,12 @@ final class ModerationEventRepository
     }
 
     /**
-     * How many messages the bot successfully deleted on each UTC day of the last $days days (today included),
-     * oldest first, with zero for days without deletions so a chart has no gaps.
+     * How many messages the bot successfully deleted or flagged on each UTC day of the last $days days (today included),
+     * oldest first, with zero for quiet days so a chart has no gaps.
      *
-     * @return list<array{day: string, count: int}>
+     * @return list<array{day: string, deleted: int, flagged: int}>
      */
-    public function deletedByDay(string $platform, string $platformServerId, int $days): array
+    public function actionsByDay(string $platform, string $platformServerId, int $days): array
     {
         $statement = $this->pdo->prepare(
             "WITH bounds AS (
@@ -150,23 +150,26 @@ final class ModerationEventRepository
                  SELECT generate_series(bounds.first_day, bounds.today, INTERVAL '1 day')::date AS day
                  FROM bounds
              ),
-             deleted AS (
+             counts AS (
                  SELECT CAST(moderation_events.created_at AT TIME ZONE 'UTC' AS DATE) AS day,
-                        count(*) AS events
+                        count(*) FILTER (WHERE moderation_events.action = 'delete') AS deleted,
+                        count(*) FILTER (WHERE moderation_events.action = 'flag') AS flagged
                  FROM moderation_events
                  JOIN channels ON channels.id = moderation_events.channel_id
                  JOIN servers ON servers.id = channels.server_id
                  CROSS JOIN bounds
                  WHERE servers.platform = :platform
                    AND servers.platform_server_id = :platform_server_id
-                   AND moderation_events.action = 'delete'
+                   AND moderation_events.action IN ('delete', 'flag')
                    AND moderation_events.failure IS NULL
                    AND moderation_events.created_at >= CAST(bounds.first_day AS TIMESTAMP) AT TIME ZONE 'UTC'
                  GROUP BY 1
              )
-             SELECT to_char(days.day, 'YYYY-MM-DD') AS day, COALESCE(deleted.events, 0) AS events
+             SELECT to_char(days.day, 'YYYY-MM-DD') AS day,
+                    COALESCE(counts.deleted, 0) AS deleted,
+                    COALESCE(counts.flagged, 0) AS flagged
              FROM days
-             LEFT JOIN deleted ON deleted.day = days.day
+             LEFT JOIN counts ON counts.day = days.day
              ORDER BY days.day",
         );
         $statement->bindValue('platform', $platform);
@@ -176,7 +179,8 @@ final class ModerationEventRepository
 
         return array_map(fn(array $row): array => [
             'day' => $row['day'],
-            'count' => (int) $row['events'],
+            'deleted' => (int) $row['deleted'],
+            'flagged' => (int) $row['flagged'],
         ], $statement->fetchAll(PDO::FETCH_ASSOC));
     }
 
