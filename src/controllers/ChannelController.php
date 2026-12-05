@@ -19,7 +19,7 @@ use RuntimeException;
 final class ChannelController extends AbstractPanelController
 {
     // back to the card of the exemptions, which is below the channels, so the page does not jump to its top
-    private const EXEMPTIONS_URL = '/app/limits#exemptions';
+    private const EXEMPTIONS_URL = '/app/channels#exemptions';
 
     public function setLanguage(): void
     {

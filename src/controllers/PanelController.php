@@ -233,6 +233,8 @@ final class PanelController extends AbstractPanelController
             ? $disconnectingSlot
             : null;
 
+        $hasExemptions = $this->platform($user['platform'])['exemptions'];
+
         $this->renderSection('channels', $user, $managedServer, [
             'channelSlots' => $channelSlots,
             'canChange' => $canChange,
@@ -245,6 +247,10 @@ final class PanelController extends AbstractPanelController
             'channelChoice' => $canChooseChannel && $channelSlots !== null && (in_array(null, $channelSlots, true) || $changingSlot !== null)
                 ? $this->channelChoice($managedServer['id'], $channelSlots)
                 : null,
+            'hasExemptions' => $hasExemptions,
+            'exemptions' => $channelSlots === null || !$hasExemptions
+                ? null
+                : $this->exemptions($user['platform'], $managedServer['id']),
         ]);
     }
 
@@ -259,15 +265,8 @@ final class PanelController extends AbstractPanelController
     {
         [$user, $managedServer] = $this->requireManagedServer();
 
-        $limits = $this->channelLimits($user['platform'], $managedServer['id']);
-
         $this->renderSection('limits', $user, $managedServer, [
-            'limits' => $limits,
-            'hasExemptions' => $this->platform($user['platform'])['exemptions'],
-            // Discord is asked for the roles only when the server has a channel to leave someone alone on
-            'exemptions' => empty($limits['channels']) || !$this->platform($user['platform'])['exemptions']
-                ? null
-                : $this->exemptions($user['platform'], $managedServer['id']),
+            'limits' => $this->channelLimits($user['platform'], $managedServer['id']),
             'messageCheck' => $this->messageCheck($user['platform'], $managedServer['id']),
         ]);
     }

@@ -236,4 +236,8 @@
             <?php endif; ?>
         <?php endforeach; ?>
     </ul>
+
+    <?php if ($hasExemptions): ?>
+        <?php include __DIR__ . '/exemptions.html.php'; ?>
+    <?php endif; ?>
 <?php endif; ?>
