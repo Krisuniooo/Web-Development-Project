@@ -150,11 +150,27 @@ final class ServerAccess
     public function availableChannels(string $serverId, array $connected): array
     {
         $connectedIds = array_map(fn(Channel $channel): string => $channel->getPlatformChannelId(), $connected);
-
-        return array_values(array_filter(
+        $available = array_filter(
             $this->visibleChannels($serverId),
             fn(array $channel): bool => !in_array($channel['id'], $connectedIds, true),
+        );
+
+        return array_values(array_map(
+            static fn(array $channel): array => ['id' => $channel['id'], 'name' => $channel['name']],
+            $available,
         ));
+    }
+
+    /**
+     * The server's text channels the bot can see together with its moderation permissions in each channel,
+     * sharing the same short session cache as availableChannels().
+     *
+     * @return list<array{id: string, name: string, canDelete: bool, canTimeout: bool}>
+     * @throws RuntimeException when Discord does not answer
+     */
+    public function channelPermissions(string $serverId): array
+    {
+        return $this->visibleChannels($serverId);
     }
 
     /**
@@ -243,16 +259,23 @@ final class ServerAccess
     }
 
     /**
-     * The server's text channels the bot can see.
+     * The server's text channels the bot can see, with moderation permission flags.
      *
-     * @return list<array{id: string, name: string}>
+     * @return list<array{id: string, name: string, canDelete: bool, canTimeout: bool}>
      */
     private function visibleChannels(string $serverId): array
     {
+        // drop a legacy session cache entry from before permission flags were stored
+        $cached = $_SESSION['visibleChannels']['list'] ?? null;
+
+        if (is_array($cached) && $cached !== [] && !isset($cached[0]['canDelete'])) {
+            unset($_SESSION['visibleChannels']);
+        }
+
         return $this->remembered(
             'visibleChannels',
             $serverId,
-            fn(): array => DiscordBotClient::fromEnvironment()->fetchVisibleTextChannels($serverId),
+            fn(): array => DiscordBotClient::fromEnvironment()->fetchChannelPermissions($serverId),
         );
     }
 

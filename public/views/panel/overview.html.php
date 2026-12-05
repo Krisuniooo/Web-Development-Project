@@ -13,6 +13,17 @@ if ($bot === 'ok' && $botIsModerator === false && $botName !== null) {
     $bot = 'down';
     $botText = 'status.bot.not_moderator';
     $botHint = sprintf($t('status.bot.not_moderator_hint'), $e($botName));
+} elseif ($bot === 'ok' && $overview['missingPermissions'] !== []) {
+    $bot = 'down';
+    $botText = 'status.bot.missing_permissions';
+    $parts = array_map(
+        fn(array $entry): string => '#' . $e($entry['name']) . ' (' . implode(', ', array_map(
+            fn(string $perm): string => $t('channels.perm.' . $perm),
+            $entry['permissions'],
+        )) . ')',
+        $overview['missingPermissions'],
+    );
+    $botHint = sprintf($t('status.bot.missing_permissions_hint'), implode(', ', $parts));
 }
 
 $statusLines = [['fa-robot', $t('status.bot'), $e($currentPlatformName), $bot, $botText, $botHint]];

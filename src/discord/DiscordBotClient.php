@@ -42,18 +42,38 @@ final class DiscordBotClient
      */
     public function fetchVisibleTextChannels(string $serverId): array
     {
+        [$guild, $member, $channels] = $this->fetchGuildChannelsData($serverId);
+
+        return DiscordChannels::visibleText($guild, $member, $channels);
+    }
+
+    /**
+     * Same visible text channels with whether the bot can delete messages in each channel and time out members.
+     *
+     * @return list<array{id: string, name: string, canDelete: bool, canTimeout: bool}>
+     */
+    public function fetchChannelPermissions(string $serverId): array
+    {
+        [$guild, $member, $channels] = $this->fetchGuildChannelsData($serverId);
+
+        return DiscordChannels::visibleTextWithPermissions($guild, $member, $channels);
+    }
+
+    /** @return array{array, array, array} */
+    private function fetchGuildChannelsData(string $serverId): array
+    {
         $botUserId = $this->request('/users/@me')['id'] ?? null;
 
         if (!is_string($botUserId)) {
             throw new RuntimeException('Discord gave no id of the bot');
         }
 
-        return DiscordChannels::visibleText(
+        return [
             $this->request("/guilds/$serverId"),
-            // the bot's roles on this server decide what it can see
+            // the bot's roles on this server decide what it can see and moderate
             $this->request("/guilds/$serverId/members/$botUserId"),
             $this->request("/guilds/$serverId/channels"),
-        );
+        ];
     }
 
     /**

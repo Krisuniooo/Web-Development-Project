@@ -1,5 +1,24 @@
 /* the settings of a channel; the cards and buttons come from panel.css */
 
+/* warning inside a connected channel card when Discord permissions are missing */
+.channels-warning {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent);
+  border-radius: calc(var(--radius) / 2);
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  color: color-mix(in srgb, var(--color-danger) 85%, var(--color-text));
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+.channels-warning i {
+  flex: none;
+  color: var(--color-danger);
+}
+
 /* one setting: what it is above, the choice under it; side by side when the card is wide */
 .channels-setting {
   display: grid;

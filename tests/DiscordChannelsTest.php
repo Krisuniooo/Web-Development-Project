@@ -72,6 +72,57 @@ final class DiscordChannelsTest extends TestCase
         $this->assertSame([], $this->visible([]));
     }
 
+    public function testVisibleTextWithPermissionsChecksChannelDeleteAndGuildTimeout(): void
+    {
+        $channels = [
+            ['id' => '11', 'type' => self::TEXT, 'name' => 'general', 'position' => 0],
+            ['id' => '12', 'type' => self::TEXT, 'name' => 'locked', 'position' => 1, 'permission_overwrites' => [
+                ['id' => '50', 'deny' => (string) DiscordPermissions::MANAGE_MESSAGES],
+            ]],
+        ];
+
+        $server = [
+            'id' => self::SERVER_ID,
+            'owner_id' => '10',
+            'roles' => [
+                ['id' => self::SERVER_ID, 'permissions' => '0'],
+                ['id' => '50', 'permissions' => (string) (DiscordPermissions::VIEW_CHANNEL | DiscordPermissions::MANAGE_MESSAGES)],
+                ['id' => '99', 'permissions' => (string) DiscordPermissions::ADMINISTRATOR],
+            ],
+        ];
+
+        $regular = DiscordChannels::visibleTextWithPermissions($server, ['user' => ['id' => '20'], 'roles' => ['50']], $channels);
+        $this->assertSame([
+            ['id' => '11', 'name' => 'general', 'canDelete' => true, 'canTimeout' => false],
+            ['id' => '12', 'name' => 'locked', 'canDelete' => false, 'canTimeout' => false],
+        ], $regular);
+
+        // administrators bypass channel overwrites and have both delete and timeout permissions
+        $admin = DiscordChannels::visibleTextWithPermissions($server, ['user' => ['id' => '21'], 'roles' => ['99']], $channels);
+        $this->assertSame([
+            ['id' => '11', 'name' => 'general', 'canDelete' => true, 'canTimeout' => true],
+            ['id' => '12', 'name' => 'locked', 'canDelete' => true, 'canTimeout' => true],
+        ], $admin);
+    }
+
+    public function testMissingPermissionsReportsViewDeleteAndTimeoutGaps(): void
+    {
+        $visible = [
+            ['id' => '11', 'name' => 'ok', 'canDelete' => true, 'canTimeout' => true],
+            ['id' => '12', 'name' => 'no-delete', 'canDelete' => false, 'canTimeout' => true],
+            ['id' => '13', 'name' => 'neither', 'canDelete' => false, 'canTimeout' => false],
+        ];
+
+        $this->assertSame(
+            [
+                '12' => [DiscordChannels::PERM_MANAGE_MESSAGES],
+                '13' => [DiscordChannels::PERM_MANAGE_MESSAGES, DiscordChannels::PERM_MODERATE_MEMBERS],
+                '14' => [DiscordChannels::PERM_VIEW],
+            ],
+            DiscordChannels::missingPermissions(['11', '12', '13', '14'], $visible),
+        );
+    }
+
     /** What a member without roles sees on a server where everyone may see the channels. */
     private function visible(array $channels): array
     {

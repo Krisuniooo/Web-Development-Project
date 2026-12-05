@@ -1,6 +1,12 @@
 <?php $stylesheets[] = '/css/panel/channels.css'; ?>
 
 <p class="panel-content--description"><?= $t('channels.lead') ?></p>
+<?php if ($isBotConnected === false): ?>
+    <p class="panel-error" role="alert">
+        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+        <?= $t('channels.bot_offline') ?>
+    </p>
+<?php endif; ?>
 <?php if ($botName !== null && $botIsModerator === false): ?>
     <?php // someone took the moderator away from the bot, or never gave it: the bot does not listen to the chat until then ?>
     <p class="panel-error" role="alert">
@@ -161,6 +167,24 @@
                         $isModelSaved = $channel->getId() === $savedChannelId && $savedField === 'model';
                         ?>
                         <div class="panel-card--body">
+                            <?php if ($item['missingPermissions'] !== []): ?>
+                                <p class="channels-warning" role="alert">
+                                    <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                                    <span>
+                                        <?php if ($item['missingPermissions'] === [\App\Discord\DiscordChannels::PERM_VIEW]): ?>
+                                            <?= $t('channels.perm_missing_view') ?>
+                                        <?php else: ?>
+                                            <?php
+                                            $permLabels = array_map(
+                                                fn(string $perm): string => $t('channels.perm.' . $perm),
+                                                $item['missingPermissions'],
+                                            );
+                                            ?>
+                                            <?= sprintf($t('channels.perm_missing'), implode(', ', $permLabels)) ?>
+                                        <?php endif; ?>
+                                    </span>
+                                </p>
+                            <?php endif; ?>
                             <?php if ($item['languages'] === []): ?>
                                 <?php // a model without settings has nothing to choose from, so only the saved language is shown ?>
                                 <div class="channels-setting">

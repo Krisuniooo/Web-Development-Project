@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Config;
 use App\Discord\DiscordBotClient;
+use App\Discord\DiscordChannels;
 use App\Discord\DiscordClient;
 use App\Discord\DiscordPermissions;
 use App\Model\Channel;
@@ -239,6 +240,7 @@ final class PanelController extends AbstractPanelController
             'channelSlots' => $channelSlots,
             'canChange' => $canChange,
             'canDisconnect' => $canDisconnect,
+            'isBotConnected' => $this->isBotConnected($user['platform']),
             'botName' => $this->botName($user['platform']),
             'botIsModerator' => $this->botIsModerator($user['platform'], $managedServer['id']),
             'changingSlot' => $changingSlot,
@@ -415,6 +417,7 @@ final class PanelController extends AbstractPanelController
      *
      * @return array{
      *     isBotConnected: ?bool,
+     *     missingPermissions: list<array{name: string, permissions: list<string>}>,
      *     models: list<array{label: string, isReady: bool}>,
      *     days: int,
      *     periods: list<int>,
@@ -438,6 +441,7 @@ final class PanelController extends AbstractPanelController
         $offers = array_column(Config::load('models'), null, 'slug');
         $models = $this->availableModels();
         $isBotConnected = null;
+        $missingPermissions = [];
         $stats = null;
 
         try {
@@ -453,6 +457,17 @@ final class PanelController extends AbstractPanelController
             // a server without channels has no model of its own yet, so it sees them all
             if ($channels !== []) {
                 $models = array_values(array_intersect($models, array_map(fn(Channel $channel): string => $channel->getModel(), $channels)));
+            }
+
+            $activeChannels = array_values(array_filter($channels, fn(Channel $channel): bool => !$channel->isPaused()));
+            $missingById = $this->missingChannelPermissions($platform, $serverId, $activeChannels);
+
+            foreach ($activeChannels as $channel) {
+                $missing = $missingById[$channel->getPlatformChannelId()] ?? [];
+
+                if ($missing !== []) {
+                    $missingPermissions[] = ['name' => $channel->getName(), 'permissions' => $missing];
+                }
             }
 
             $stats = [
@@ -487,6 +502,7 @@ final class PanelController extends AbstractPanelController
 
         return [
             'isBotConnected' => $isBotConnected,
+            'missingPermissions' => $missingPermissions,
             'models' => array_map(fn(string $model): array => [
                 'label' => $offers[$model]['label'] ?? $model,
                 'isReady' => (new MessageClassifier($model))->isReady(),
@@ -562,6 +578,43 @@ final class PanelController extends AbstractPanelController
             'escalationThresholds' => self::ESCALATION_THRESHOLDS,
             'escalationWindows' => self::ESCALATION_WINDOWS,
         ];
+    }
+
+    /** Whether the platform's bot reported in recently, or null when the database does not answer. */
+    private function isBotConnected(string $platform): ?bool
+    {
+        try {
+            return (new ServiceStatusRepository($this->database()))->isAlive(ServiceStatusRepository::bot($platform));
+        } catch (RuntimeException $exception) {
+            error_log('Panel could not read the bot status: ' . $exception->getMessage());
+
+            return null;
+        }
+    }
+
+    /**
+     * Missing Discord moderation permissions per connected channel, or empty when the platform does not use
+     * per-channel permissions or Discord did not answer.
+     *
+     * @param list<Channel> $channels
+     * @return array<string, list<string>> keyed by platform channel id
+     */
+    private function missingChannelPermissions(string $platform, string $serverId, array $channels): array
+    {
+        if ($channels === [] || $this->platform($platform)['connect'] !== 'invite') {
+            return [];
+        }
+
+        try {
+            return DiscordChannels::missingPermissions(
+                array_map(fn(Channel $channel): string => $channel->getPlatformChannelId(), $channels),
+                $this->access()->channelPermissions($serverId),
+            );
+        } catch (RuntimeException $exception) {
+            error_log('Panel could not check Discord channel permissions: ' . strtok($exception->getMessage(), "\n"));
+
+            return [];
+        }
     }
 
     /** Whether the bot's account of the platform is authorized, so there is somebody to make a moderator. */
@@ -742,6 +795,7 @@ final class PanelController extends AbstractPanelController
      *     modelLabel: string,
      *     modelSize: ?string,
      *     modelChoices: list<array{slug: string, label: string, size: ?string, isForLanguage: bool}>,
+     *     missingPermissions: list<string>,
      * }|null>|null by slot
      */
     private function channelSlots(string $platform, string $serverId): ?array
@@ -757,6 +811,7 @@ final class PanelController extends AbstractPanelController
         $slots = array_fill_keys($this->channelSlotsOf($platform), null);
         $offers = array_column(Config::load('models'), null, 'slug');
         $availableModels = $this->availableModels();
+        $missingByChannel = $this->missingChannelPermissions($platform, $serverId, $channels);
 
         foreach ($channels as $channel) {
             $slots[$channel->getSlot()] = [
@@ -771,6 +826,7 @@ final class PanelController extends AbstractPanelController
                     'size' => $offers[$slug]['size'] ?? null,
                     'isForLanguage' => in_array($channel->getLanguage(), $this->modelLanguages($slug), true),
                 ], $availableModels),
+                'missingPermissions' => $missingByChannel[$channel->getPlatformChannelId()] ?? [],
             ];
         }
 
