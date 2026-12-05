@@ -19,7 +19,7 @@ final class ServerRepository
     /**
      * The servers from the list that have the bot on them.
      *
-     * @param list<string> $platformServerIds digits only, as they go into a Postgres array
+     * @param list<string> $platformServerIds
      * @return list<string>
      */
     public function findActiveIds(string $platform, array $platformServerIds): array
@@ -30,7 +30,7 @@ final class ServerRepository
         );
         $statement->execute([
             'platform' => $platform,
-            'ids' => '{' . implode(',', $platformServerIds) . '}',
+            'ids' => self::textArray($platformServerIds),
         ]);
 
         return $statement->fetchAll(PDO::FETCH_COLUMN);
@@ -68,7 +68,7 @@ final class ServerRepository
     /**
      * Marks every active server that is not on the list as removed.
      *
-     * @param list<string> $platformServerIds digits only, as they go into a Postgres array
+     * @param list<string> $platformServerIds
      */
     public function markRemovedExcept(string $platform, array $platformServerIds): void
     {
@@ -78,7 +78,7 @@ final class ServerRepository
         );
         $statement->execute([
             'platform' => $platform,
-            'kept' => '{' . implode(',', $platformServerIds) . '}',
+            'kept' => self::textArray($platformServerIds),
         ]);
     }
 
@@ -86,7 +86,7 @@ final class ServerRepository
      * Writes on which of the platform's active servers the bot is a moderator, for the panel. Only the rows that change,
      * so updated_at keeps the time of the last real change.
      *
-     * @param list<string> $moderatedIds digits only, as they go into a Postgres array
+     * @param list<string> $moderatedIds
      */
     public function saveBotModerator(string $platform, array $moderatedIds): void
     {
@@ -100,7 +100,7 @@ final class ServerRepository
         );
         $statement->execute([
             'platform' => $platform,
-            'ids' => '{' . implode(',', $moderatedIds) . '}',
+            'ids' => self::textArray($moderatedIds),
         ]);
     }
 
@@ -208,5 +208,19 @@ final class ServerRepository
         $statement->execute();
 
         return $statement->rowCount();
+    }
+
+    /**
+     * Formats strings as a PostgreSQL TEXT[] literal with proper double-quote and backslash escaping,
+     * so special characters such as commas, braces or quotes cannot break the array syntax.
+     *
+     * @param list<string> $values
+     */
+    private static function textArray(array $values): string
+    {
+        return '{' . implode(',', array_map(
+            static fn(string $value): string => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $value) . '"',
+            $values,
+        )) . '}';
     }
 }
