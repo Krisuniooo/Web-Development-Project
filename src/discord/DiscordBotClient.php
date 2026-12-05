@@ -8,11 +8,13 @@ use App\Config;
 use CurlHandle;
 use RuntimeException;
 
-/** Discord's API as the bot, so the panel sees what the bot sees: channels, roles, who may manage a server, deletions. */
+/** Discord's API as the bot, so the panel sees what the bot sees: channels, roles, who may manage a server, and moderation actions. */
 final class DiscordBotClient
 {
     private const TIMEOUT_SECONDS = 5;
     private const CONNECT_TIMEOUT_SECONDS = 3;
+    // Discord allows timeouts up to 28 days
+    public const MAX_TIMEOUT_SECONDS = 28 * 24 * 60 * 60;
     // the form Discord asks bots to use: the address of their code and their version
     private const USER_AGENT = 'DiscordBot (%s, 1.0)';
 
@@ -118,14 +120,63 @@ final class DiscordBotClient
     /** The deletion of a message, ready to send; the bot sends it without waiting and gives the finished request to checkDeleted(). */
     public function deleteMessageRequest(string $channelId, string $messageId): CurlHandle
     {
+        if (!DiscordClient::isId($channelId) || !DiscordClient::isId($messageId)) {
+            throw new RuntimeException('Not a Discord channel or message ID');
+        }
+
         $request = $this->prepare("/channels/$channelId/messages/$messageId");
         curl_setopt($request, CURLOPT_CUSTOMREQUEST, 'DELETE');
 
         return $request;
     }
 
+    /**
+     * Times out a server member for $durationSeconds (clamped to Discord's 1 s..28 d limit), ready to send.
+     * $reason goes to the server audit log and must never include message content.
+     */
+    public function timeoutMemberRequest(string $serverId, string $userId, int $durationSeconds, string $reason): CurlHandle
+    {
+        if (!DiscordClient::isId($serverId) || !DiscordClient::isId($userId)) {
+            throw new RuntimeException('Not a Discord server or user ID');
+        }
+
+        $request = $this->prepare("/guilds/$serverId/members/$userId", [
+            'Content-Type: application/json',
+            'X-Audit-Log-Reason: ' . rawurlencode($reason),
+        ]);
+        curl_setopt_array($request, [
+            CURLOPT_CUSTOMREQUEST => 'PATCH',
+            CURLOPT_POSTFIELDS => json_encode([
+                'communication_disabled_until' => self::timeoutUntil($durationSeconds),
+            ], JSON_THROW_ON_ERROR),
+        ]);
+
+        return $request;
+    }
+
+    /** UTC timestamp for Discord's communication_disabled_until field, clamped to Discord's allowed range. */
+    public static function timeoutUntil(int $durationSeconds, ?int $now = null): string
+    {
+        $clamped = max(1, min(self::MAX_TIMEOUT_SECONDS, $durationSeconds));
+
+        return gmdate('Y-m-d\TH:i:s\Z', ($now ?? time()) + $clamped);
+    }
+
     /** Throws with Discord's reason, such as a missing permission, when the deletion did not happen. */
     public static function checkDeleted(CurlHandle $request, ?string $response): void
+    {
+        // Discord answers a deletion with no content
+        self::checkStatus($request, $response, 204);
+    }
+
+    /** Throws with Discord's reason, such as a missing permission or higher role, when the timeout did not happen. */
+    public static function checkTimedOut(CurlHandle $request, ?string $response): void
+    {
+        // Discord answers a member PATCH with the updated member object
+        self::checkStatus($request, $response, 200);
+    }
+
+    private static function checkStatus(CurlHandle $request, ?string $response, int $expectedStatus): void
     {
         if (curl_errno($request) !== 0) {
             throw new RuntimeException('Discord did not answer: ' . curl_error($request));
@@ -133,19 +184,19 @@ final class DiscordBotClient
 
         $status = curl_getinfo($request, CURLINFO_RESPONSE_CODE);
 
-        // Discord answers a deletion with no content
-        if ($status !== 204) {
+        if ($status !== $expectedStatus) {
             // its own words, such as "Missing Permissions" or "Unknown Message"; they never quote the message
             $reason = json_decode((string) $response, true)['message'] ?? null;
             throw new RuntimeException("Discord answered with HTTP $status" . (is_string($reason) ? ": $reason" : ''));
         }
     }
 
-    private function prepare(string $path): CurlHandle
+    /** @param list<string> $extraHeaders */
+    private function prepare(string $path, array $extraHeaders = []): CurlHandle
     {
         $request = curl_init($this->apiUrl . $path);
         curl_setopt_array($request, [
-            CURLOPT_HTTPHEADER => ['Authorization: Bot ' . $this->token],
+            CURLOPT_HTTPHEADER => ['Authorization: Bot ' . $this->token, ...$extraHeaders],
             CURLOPT_USERAGENT => $this->userAgent,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,

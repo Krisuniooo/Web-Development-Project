@@ -173,6 +173,7 @@ final class DiscordEvents
 
         $this->queue->add([
             'id' => $messageId,
+            'serverId' => $serverId,
             'channelId' => $channelId,
             'authorId' => $authorId,
             'authorName' => is_string($authorName) && $authorName !== '' ? $authorName : $authorId,
