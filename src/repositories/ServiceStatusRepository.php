@@ -9,8 +9,9 @@ use PDO;
 /** When each background service last said it was working, so the panel can tell a clean chat from a stopped bot. */
 final class ServiceStatusRepository
 {
-    // how often a bot tells the panel it works; the panel counts a bot that was quiet for several times as long as not connected
+    // how often a bot tells the panel it works; after SILENCE_SECONDS without a report it counts as disconnected
     public const REPORT_SECONDS = 30;
+    public const SILENCE_SECONDS = 120;
 
     /** The name the bot of a platform reports under, such as "discord-bot". */
     public static function bot(string $platform): string
@@ -41,5 +42,13 @@ final class ServiceStatusRepository
         $seconds = $statement->fetchColumn();
 
         return $seconds === false ? null : (int) $seconds;
+    }
+
+    /** Whether the service reported recently enough to count as connected. */
+    public function isAlive(string $service): bool
+    {
+        $seconds = $this->secondsSinceSeen($service);
+
+        return $seconds !== null && $seconds <= self::SILENCE_SECONDS;
     }
 }

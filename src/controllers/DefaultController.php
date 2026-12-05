@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Config;
+use App\Database;
 use App\Lang;
+use App\Moderation\MessageClassifier;
+use App\Repository\ServiceStatusRepository;
+use DateTimeImmutable;
+use DateTimeZone;
+use RuntimeException;
 
 final class DefaultController extends AppController
 {
@@ -79,9 +85,12 @@ final class DefaultController extends AppController
 
     public function status(): void
     {
+        $platforms = Config::load('platforms');
+
         $this->render('status', [
             'pageTitle' => $this->lang()->text('status.title'),
-            'platforms' => Config::load('platforms'),
+            'platforms' => $platforms,
+            'status' => $this->serviceStatus($platforms),
         ]);
     }
 
@@ -177,5 +186,71 @@ final class DefaultController extends AppController
             'closed' => $frame['closed'] ?? false,
             'lines' => array_map('rtrim', file(Config::path('eye/' . $frame['file']))),
         ], Config::load('eye'));
+    }
+
+    /**
+     * Live health of the database, platform bots and moderation models, without touching any session.
+     *
+     * @param list<array<string, mixed>> $platforms
+     * @return array{
+     *     isDatabaseReady: bool,
+     *     bots: list<array{name: string, slug: string, isConnected: ?bool}>,
+     *     models: list<array{label: string, languages: list<string>, isReady: bool}>,
+     *     checkedAt: DateTimeImmutable,
+     * }
+     */
+    private function serviceStatus(array $platforms): array
+    {
+        $enabledPlatforms = array_values(array_filter(
+            $platforms,
+            fn(array $platform): bool => isset($platform['authPath']),
+        ));
+        $isDatabaseReady = false;
+        $bots = [];
+
+        try {
+            $pdo = (new Database())->connect();
+            $repository = new ServiceStatusRepository($pdo);
+
+            foreach ($enabledPlatforms as $platform) {
+                $bots[] = [
+                    'name' => $platform['name'],
+                    'slug' => $platform['slug'],
+                    'isConnected' => $repository->isAlive(ServiceStatusRepository::bot($platform['slug'])),
+                ];
+            }
+
+            $isDatabaseReady = true;
+            // close the database connection before waiting on model health checks
+            $repository = null;
+            $pdo = null;
+        } catch (RuntimeException $exception) {
+            error_log('Status page could not read the database: ' . strtok($exception->getMessage(), "\n"));
+            $isDatabaseReady = false;
+            $bots = [];
+
+            foreach ($enabledPlatforms as $platform) {
+                $bots[] = ['name' => $platform['name'], 'slug' => $platform['slug'], 'isConnected' => null];
+            }
+        }
+
+        $offers = array_column(Config::load('models'), null, 'slug');
+        $models = [];
+
+        foreach (array_keys(Config::load('moderation')) as $slug) {
+            $classifier = new MessageClassifier($slug);
+            $models[] = [
+                'label' => $offers[$slug]['label'] ?? $slug,
+                'languages' => $classifier->languages(),
+                'isReady' => $classifier->isReady(),
+            ];
+        }
+
+        return [
+            'isDatabaseReady' => $isDatabaseReady,
+            'bots' => $bots,
+            'models' => $models,
+            'checkedAt' => new DateTimeImmutable('now', new DateTimeZone('UTC')),
+        ];
     }
 }

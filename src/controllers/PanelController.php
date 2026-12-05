@@ -40,8 +40,6 @@ final class PanelController extends AbstractPanelController
         'failed' => ['connect.moderator_failed', true],
     ];
     private const LOG_PAGE_SIZE = 50;
-    // the bot reports about every half a minute; after this long without a report it counts as not connected
-    private const BOT_SILENCE_SECONDS = 120;
     // in days; the first is the default
     private const OVERVIEW_PERIODS = [7, 30];
     private const TOP_AUTHORS = 5;
@@ -437,8 +435,7 @@ final class PanelController extends AbstractPanelController
 
         try {
             $pdo = $this->database();
-            $seconds = (new ServiceStatusRepository($pdo))->secondsSinceSeen(ServiceStatusRepository::bot($platform));
-            $isBotConnected = $seconds !== null && $seconds <= self::BOT_SILENCE_SECONDS;
+            $isBotConnected = (new ServiceStatusRepository($pdo))->isAlive(ServiceStatusRepository::bot($platform));
 
             $channelRepository = new ChannelRepository($pdo);
             $channels = $channelRepository->findForServer($platform, $serverId);
