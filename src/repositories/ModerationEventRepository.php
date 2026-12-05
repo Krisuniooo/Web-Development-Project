@@ -233,6 +233,28 @@ final class ModerationEventRepository
         ], $statement->fetchAll(PDO::FETCH_ASSOC));
     }
 
+    /**
+     * How many enforced offences (delete or timeout) an author has on one channel within the last $windowMinutes minutes,
+     * used to escalate repeat offenders. Observe-only flags do not count toward punishment escalation.
+     */
+    public function countRecentByAuthor(int $channelId, string $authorPlatformId, int $windowMinutes): int
+    {
+        $statement = $this->pdo->prepare(
+            "SELECT count(*)
+             FROM moderation_events
+             WHERE channel_id = :channel_id
+               AND author_platform_id = :author_platform_id
+               AND action IN ('delete', 'timeout')
+               AND created_at > now() - make_interval(mins => :minutes)",
+        );
+        $statement->bindValue('channel_id', $channelId, PDO::PARAM_INT);
+        $statement->bindValue('author_platform_id', $authorPlatformId);
+        $statement->bindValue('minutes', $windowMinutes, PDO::PARAM_INT);
+        $statement->execute();
+
+        return (int) $statement->fetchColumn();
+    }
+
     /** Saves what the bot did about a message, or tried to do. */
     public function add(ModerationEvent $event): void
     {

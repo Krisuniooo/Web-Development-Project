@@ -40,6 +40,8 @@ final class ChannelRepository
             $row['language'],
             $row['status'],
             (int) ($row['timeout_seconds'] ?? Channel::DEFAULT_TIMEOUT_SECONDS),
+            (int) ($row['escalation_after'] ?? Channel::DEFAULT_ESCALATION_AFTER),
+            (int) ($row['escalation_window_minutes'] ?? Channel::DEFAULT_ESCALATION_WINDOW_MINUTES),
         ), $statement->fetchAll(PDO::FETCH_ASSOC));
     }
 
@@ -119,13 +121,17 @@ final class ChannelRepository
     }
 
     /**
-     * Saves the given rules (and optional timeout duration for the channel) together or not at all,
+     * Saves the given rules (and optional timeout / escalation settings for the channel) together or not at all,
      * adding the rules a channel does not have yet.
      *
      * @param list<ChannelRule> $rules
      */
-    public function saveRules(array $rules, ?int $timeoutSeconds = null): void
-    {
+    public function saveRules(
+        array $rules,
+        ?int $timeoutSeconds = null,
+        ?int $escalationAfter = null,
+        ?int $escalationWindowMinutes = null,
+    ): void {
         $this->pdo->beginTransaction();
 
         try {
@@ -143,12 +149,29 @@ final class ChannelRepository
                 ]);
             }
 
-            if ($timeoutSeconds !== null && $rules !== []) {
-                $timeout = $this->pdo->prepare('UPDATE channels SET timeout_seconds = :timeout_seconds WHERE id = :id');
-                $timeout->execute([
-                    'timeout_seconds' => $timeoutSeconds,
-                    'id' => $rules[0]->getChannelId(),
-                ]);
+            if ($rules !== []) {
+                $channelUpdates = [];
+                $channelParams = ['id' => $rules[0]->getChannelId()];
+
+                if ($timeoutSeconds !== null) {
+                    $channelUpdates[] = 'timeout_seconds = :timeout_seconds';
+                    $channelParams['timeout_seconds'] = $timeoutSeconds;
+                }
+
+                if ($escalationAfter !== null) {
+                    $channelUpdates[] = 'escalation_after = :escalation_after';
+                    $channelParams['escalation_after'] = $escalationAfter;
+                }
+
+                if ($escalationWindowMinutes !== null) {
+                    $channelUpdates[] = 'escalation_window_minutes = :escalation_window_minutes';
+                    $channelParams['escalation_window_minutes'] = $escalationWindowMinutes;
+                }
+
+                if ($channelUpdates !== []) {
+                    $update = $this->pdo->prepare('UPDATE channels SET ' . implode(', ', $channelUpdates) . ' WHERE id = :id');
+                    $update->execute($channelParams);
+                }
             }
 
             $this->pdo->commit();
@@ -190,13 +213,23 @@ final class ChannelRepository
      * What the bot needs to check a message from this channel and act on it, or null when it does not moderate it:
      * the server was removed, the channel is not saved for this server, or it is paused.
      *
-     * @return array{channelId: int, name: string, model: string, language: string, timeoutSeconds: int, rules: array<string, array{level: string, action: string}>}|null
+     * @return array{
+     *     channelId: int,
+     *     name: string,
+     *     model: string,
+     *     language: string,
+     *     timeoutSeconds: int,
+     *     escalationAfter: int,
+     *     escalationWindowMinutes: int,
+     *     rules: array<string, array{level: string, action: string}>,
+     * }|null
      *     rules by category
      */
     public function moderationSettings(string $platform, string $platformServerId, string $platformChannelId): ?array
     {
         $statement = $this->pdo->prepare(
-            "SELECT channels.id, channels.name, channels.model, channels.language, channels.timeout_seconds,
+            "SELECT channels.id, channels.name, channels.model, channels.language,
+                    channels.timeout_seconds, channels.escalation_after, channels.escalation_window_minutes,
                     channel_rules.category, channel_rules.level, channel_rules.action
              FROM channels JOIN servers ON servers.id = channels.server_id
              LEFT JOIN channel_rules ON channel_rules.channel_id = channels.id
@@ -231,6 +264,8 @@ final class ChannelRepository
             'model' => $rows[0]['model'],
             'language' => $rows[0]['language'],
             'timeoutSeconds' => (int) ($rows[0]['timeout_seconds'] ?? Channel::DEFAULT_TIMEOUT_SECONDS),
+            'escalationAfter' => (int) ($rows[0]['escalation_after'] ?? Channel::DEFAULT_ESCALATION_AFTER),
+            'escalationWindowMinutes' => (int) ($rows[0]['escalation_window_minutes'] ?? Channel::DEFAULT_ESCALATION_WINDOW_MINUTES),
             'rules' => $rules,
         ];
     }

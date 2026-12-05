@@ -10,8 +10,10 @@ final class Channel
     public const STATUS_ACTIVE = 'active';
     public const STATUS_PAUSED = 'paused';
     public const STATUSES = [self::STATUS_ACTIVE, self::STATUS_PAUSED];
-    // matches channels.timeout_seconds default in 0005_channel_timeout.sql
+    // matches channels.timeout_seconds and escalation columns in 0005 and 0006 migrations
     public const DEFAULT_TIMEOUT_SECONDS = 600;
+    public const DEFAULT_ESCALATION_AFTER = 0;
+    public const DEFAULT_ESCALATION_WINDOW_MINUTES = 60;
 
     public function __construct(
         private int $id,
@@ -22,6 +24,8 @@ final class Channel
         private string $language, // en | pl
         private string $status, // one of STATUSES
         private int $timeoutSeconds = self::DEFAULT_TIMEOUT_SECONDS,
+        private int $escalationAfter = self::DEFAULT_ESCALATION_AFTER,
+        private int $escalationWindowMinutes = self::DEFAULT_ESCALATION_WINDOW_MINUTES,
     ) {
     }
 
@@ -68,5 +72,15 @@ final class Channel
     public function getTimeoutSeconds(): int
     {
         return $this->timeoutSeconds;
+    }
+
+    public function getEscalationAfter(): int
+    {
+        return $this->escalationAfter;
+    }
+
+    public function getEscalationWindowMinutes(): int
+    {
+        return $this->escalationWindowMinutes;
     }
 }
