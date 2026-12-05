@@ -8,10 +8,12 @@ use App\Log;
 use App\WebSocketClient;
 use Closure;
 use RuntimeException;
+use Throwable;
 
 /**
- * Keeps the bot connected to the Discord Gateway: logs in, sends heartbeats and connects again after a drop.
- * Every event, such as a new server, goes to $onEvent; an error thrown there ends the connection like any other.
+ * Keeps the bot connected to the Discord Gateway: logs in, sends heartbeats, resumes the session across brief
+ * drops/reconnects (OP 6) to avoid burning IDENTIFY limits, and falls back cleanly to IDENTIFY when a session
+ * cannot be resumed or an application/DB error occurs.
  */
 final class DiscordGateway
 {
@@ -28,6 +30,7 @@ final class DiscordGateway
     private const OP_DISPATCH = 0;
     private const OP_HEARTBEAT = 1;
     private const OP_IDENTIFY = 2;
+    private const OP_RESUME = 6;
     private const OP_RECONNECT = 7;
     private const OP_INVALID_SESSION = 9;
     private const OP_HELLO = 10;
@@ -52,6 +55,12 @@ final class DiscordGateway
         4013 => 'Discord rejected the intents the bot asked for',
         4014 => 'Message Content Intent is turned off. Turn it on in the Developer Portal (Bot > Privileged Gateway Intents)',
     ];
+    // close codes where Discord explicitly says the old session cannot be resumed
+    private const NON_RESUMABLE_CLOSE_CODES = [4007, 4009];
+
+    private ?string $sessionId = null;
+    private ?string $resumeUrl = null;
+    private ?int $sequence = null;
 
     /**
      * @param Closure(string, array): void $onEvent gets the event type, such as GUILD_CREATE, and its data
@@ -66,6 +75,47 @@ final class DiscordGateway
     ) {
     }
 
+    /**
+     * Validates Discord's resume_gateway_url against the initial Gateway URL (preserving query parameters such as
+     * ?v=10&encoding=json) and refusing unexpected schemes or third-party hosts so the bot token never leaves Discord.
+     */
+    public static function buildResumeUrl(string $resumeGatewayUrl, string $initialUrl): ?string
+    {
+        $resume = parse_url(trim($resumeGatewayUrl));
+        $initial = parse_url(trim($initialUrl));
+
+        if (!is_array($resume) || !is_array($initial)) {
+            return null;
+        }
+
+        $resumeScheme = strtolower((string) ($resume['scheme'] ?? ''));
+        $initialScheme = strtolower((string) ($initial['scheme'] ?? ''));
+        $resumeHost = strtolower((string) ($resume['host'] ?? ''));
+        $initialHost = strtolower((string) ($initial['host'] ?? ''));
+
+        if ($resumeScheme === '' || $resumeScheme !== $initialScheme || $resumeHost === '' || $initialHost === '') {
+            return null;
+        }
+
+        if (isset($resume['user']) || isset($resume['pass']) || isset($resume['fragment'])) {
+            return null;
+        }
+
+        $sameHost = $resumeHost === $initialHost;
+        $discordHost = ($initialHost === 'discord.gg' || str_ends_with($initialHost, '.discord.gg'))
+            && ($resumeHost === 'discord.gg' || str_ends_with($resumeHost, '.discord.gg'));
+
+        if (!$sameHost && !$discordHost) {
+            return null;
+        }
+
+        $port = isset($resume['port']) ? ':' . $resume['port'] : '';
+        $path = ($resume['path'] ?? '') !== '' ? $resume['path'] : '/';
+        $query = ($resume['query'] ?? '') !== '' ? $resume['query'] : ($initial['query'] ?? '');
+
+        return $resumeScheme . '://' . $resumeHost . $port . $path . ($query !== '' ? '?' . $query : '');
+    }
+
     /** Stays connected until Discord refuses the bot for a reason that connecting again cannot fix. */
     public function run(): void
     {
@@ -73,9 +123,10 @@ final class DiscordGateway
 
         while (true) {
             $startedAt = time();
+            $requestedReconnect = false;
 
             try {
-                $reason = $this->stayConnected();
+                [$reason, $requestedReconnect] = $this->stayConnected();
             } catch (RuntimeException $error) {
                 $closeCode = $error->getCode();
 
@@ -83,10 +134,14 @@ final class DiscordGateway
                     throw new RuntimeException(self::FATAL_CLOSE_CODES[$closeCode] . " (close code $closeCode)");
                 }
 
+                if (in_array($closeCode, self::NON_RESUMABLE_CLOSE_CODES, true)) {
+                    $this->clearSession();
+                }
+
                 $reason = $error->getMessage();
             }
 
-            if (time() - $startedAt >= self::HEALTHY_SECONDS) {
+            if ($requestedReconnect || time() - $startedAt >= self::HEALTHY_SECONDS) {
                 $pauseSeconds = self::FIRST_PAUSE_SECONDS;
             }
 
@@ -97,10 +152,26 @@ final class DiscordGateway
         }
     }
 
-    /** One connection from start to end. Returns why it ended when Discord asks the bot to log in again. */
-    private function stayConnected(): string
+    /**
+     * One connection from start to end. Returns the reason and whether Discord explicitly asked to reconnect (OP 7).
+     *
+     * @return array{string, bool}
+     */
+    private function stayConnected(): array
     {
-        $socket = WebSocketClient::connect($this->url);
+        $canResume = $this->sessionId !== null && $this->sequence !== null;
+        $connectUrl = $canResume && $this->resumeUrl !== null ? $this->resumeUrl : $this->url;
+        $established = false;
+
+        try {
+            $socket = WebSocketClient::connect($connectUrl);
+        } catch (RuntimeException $error) {
+            if ($canResume) {
+                $this->clearSession();
+            }
+
+            throw $error;
+        }
 
         try {
             // Discord speaks first and says how often it wants a heartbeat
@@ -112,14 +183,21 @@ final class DiscordGateway
                 throw new RuntimeException('Discord did not start with Hello');
             }
 
-            self::send($socket, self::OP_IDENTIFY, [
-                'token' => $this->token,
-                'intents' => self::INTENT_GUILDS | self::INTENT_GUILD_MESSAGES | self::INTENT_MESSAGE_CONTENT,
-                'properties' => ['os' => 'linux', 'browser' => 'ChatWarden', 'device' => 'ChatWarden'],
-            ]);
+            if ($canResume) {
+                self::send($socket, self::OP_RESUME, [
+                    'token' => $this->token,
+                    'session_id' => $this->sessionId,
+                    'seq' => $this->sequence,
+                ]);
+                Log::line("Resuming Discord session (seq {$this->sequence})");
+            } else {
+                self::send($socket, self::OP_IDENTIFY, [
+                    'token' => $this->token,
+                    'intents' => self::INTENT_GUILDS | self::INTENT_GUILD_MESSAGES | self::INTENT_MESSAGE_CONTENT,
+                    'properties' => ['os' => 'linux', 'browser' => 'ChatWarden', 'device' => 'ChatWarden'],
+                ]);
+            }
 
-            // the number of the last event, which every heartbeat reports back
-            $sequence = null;
             $acknowledged = true;
             // the first heartbeat goes at a random moment, so bots that start together do not all come at once
             $nextHeartbeat = microtime(true) + random_int(0, $interval) / self::MILLISECONDS_PER_SECOND;
@@ -131,13 +209,21 @@ final class DiscordGateway
                         throw new RuntimeException('Discord did not answer the last heartbeat');
                     }
 
-                    self::send($socket, self::OP_HEARTBEAT, $sequence);
+                    self::send($socket, self::OP_HEARTBEAT, $this->sequence);
                     $acknowledged = false;
                     $nextHeartbeat = microtime(true) + $interval / self::MILLISECONDS_PER_SECOND;
                 }
 
                 // waits for an event, but never past the time of the next heartbeat, nor past what the other work asks for
-                $waitSeconds = min($nextHeartbeat - microtime(true), ($this->betweenEvents)());
+                try {
+                    $betweenWait = ($this->betweenEvents)();
+                } catch (Throwable $error) {
+                    // DB or app error in periodic work (e.g. reportAlive) drops the session so READY reopens everything cleanly
+                    $this->clearSession();
+                    throw $error;
+                }
+
+                $waitSeconds = min($nextHeartbeat - microtime(true), $betweenWait);
                 $message = $socket->receive($waitSeconds);
 
                 if ($message === null) {
@@ -147,18 +233,24 @@ final class DiscordGateway
                 $event = self::decode($message);
 
                 if (is_int($event['s'] ?? null)) {
-                    $sequence = $event['s'];
+                    $this->sequence = $event['s'];
                 }
 
                 if ($event['op'] === self::OP_HEARTBEAT_ACK) {
                     $acknowledged = true;
                 } elseif ($event['op'] === self::OP_HEARTBEAT) {
                     // Discord can ask for a heartbeat right away
-                    self::send($socket, self::OP_HEARTBEAT, $sequence);
+                    self::send($socket, self::OP_HEARTBEAT, $this->sequence);
                 } elseif ($event['op'] === self::OP_RECONNECT) {
-                    return 'Discord asked the bot to connect again';
+                    return ['Discord asked the bot to connect again', true];
                 } elseif ($event['op'] === self::OP_INVALID_SESSION) {
-                    return 'Discord ended the session';
+                    $resumable = ($event['d'] ?? false) === true;
+
+                    if (!$resumable) {
+                        $this->clearSession();
+                    }
+
+                    return [$resumable ? 'Discord asked the bot to resume the session' : 'Discord ended the session', false];
                 } elseif ($event['op'] === self::OP_DISPATCH) {
                     $type = $event['t'] ?? null;
                     $data = $event['d'] ?? null;
@@ -171,19 +263,48 @@ final class DiscordGateway
                         $name = $data['user']['username'] ?? null;
                         // READY lists every server the bot is on, their details come in later events
                         $servers = $data['guilds'] ?? null;
+                        $sessionId = $data['session_id'] ?? null;
+                        $resumeGatewayUrl = $data['resume_gateway_url'] ?? null;
+                        $this->sessionId = is_string($sessionId) && $sessionId !== '' ? $sessionId : null;
+                        $this->resumeUrl = is_string($resumeGatewayUrl) && $resumeGatewayUrl !== ''
+                            ? self::buildResumeUrl($resumeGatewayUrl, $this->url)
+                            : null;
+                        $established = true;
                         Log::line(sprintf(
                             'Logged in as %s, servers: %d',
                             is_string($name) ? $name : 'an unknown name',
                             is_array($servers) ? count($servers) : 0,
                         ));
+                    } elseif ($type === 'RESUMED') {
+                        $established = true;
+                        Log::line('Resumed Discord session');
                     }
 
-                    ($this->onEvent)($type, $data);
+                    try {
+                        ($this->onEvent)($type, $data);
+                    } catch (Throwable $error) {
+                        // force fresh IDENTIFY + READY after any event handler / DB failure so state is rebuilt cleanly
+                        $this->clearSession();
+                        throw $error;
+                    }
                 }
             }
+        } catch (Throwable $error) {
+            if ($canResume && !$established) {
+                $this->clearSession();
+            }
+
+            throw $error;
         } finally {
             $socket->close();
         }
+    }
+
+    private function clearSession(): void
+    {
+        $this->sessionId = null;
+        $this->resumeUrl = null;
+        $this->sequence = null;
     }
 
     private static function decode(string $message): array

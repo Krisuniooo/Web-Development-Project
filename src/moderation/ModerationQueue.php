@@ -11,23 +11,30 @@ use Throwable;
 
 /**
  * The messages waiting for the model, kept only in the bot's memory, so their text never reaches the disk
- * unless the bot acts on the message. The bot adds messages as they come and calls tick() between Gateway events:
- * tick() sends a few of them to the model at a time without waiting, logs each decision without the text,
- * and hands a message that breaks a rule to $onBroken. A restart loses the messages that were waiting.
+ * unless the bot acts on the message. Messages are served round-robin per channel so a flood in one chat
+ * cannot starve others, repeated texts reuse recent scores from an in-memory LRU cache (keyed by hash,
+ * never keeping clean message text), and anything waiting longer than MAX_WAIT_SECONDS is skipped so
+ * moderation stays immediate. A restart loses the messages that were waiting.
  */
 final class ModerationQueue
 {
     // how many messages the model checks at once for the bot; the rest wait here, so the time limit counts from sending
-    private const PARALLEL_REQUESTS = 2;
-    // a message that waited longer is skipped: acting on it so late would only confuse the chat
-    private const MAX_WAIT_SECONDS = 90;
-    // during a raid the oldest messages give way, so the memory stays small
-    private const MAX_WAITING = 1000;
+    public const PARALLEL_REQUESTS = 2;
+    // a message that waited longer is skipped: acting on it late would confuse the chat
+    public const MAX_WAIT_SECONDS = 15;
+    // during a raid the flooding channel's oldest messages give way, so the memory stays small
+    public const MAX_WAITING = 1000;
+    // short-lived in-memory LRU cache of deterministic model scores for repeated spam messages
+    public const SCORE_CACHE_SIZE = 512;
+    public const SCORE_CACHE_TTL_SECONDS = 300;
     // how soon tick() wants to run again while there is work
     private const BUSY_SECONDS = 0.05;
 
-    /** @var list<array> the messages with their channel's settings and the time they came, oldest first */
-    private array $waiting = [];
+    /** @var array<string, list<array>> waiting messages grouped by channel key, ordered for round-robin fairness */
+    private array $queues = [];
+
+    // total messages currently waiting across all channel queues
+    private int $waitingCount = 0;
 
     // how many messages are with the model now
     private int $checking = 0;
@@ -35,16 +42,31 @@ final class ModerationQueue
     /** @var array<string, MessageClassifier> by model */
     private array $classifiers = [];
 
+    /** @var array<string, array{scores: array<string, float>, expiresAt: float}> LRU cache keyed by sha256(model, language, text) */
+    private array $scoreCache = [];
+
+    /** @var Closure(): float */
+    private Closure $clock;
+
+    /** @var Closure(string): MessageClassifier */
+    private Closure $classifierFactory;
+
     /**
      * @param Closure(array, array<string, float>, list<string>): void $onBroken gets a message that breaks a rule,
      *     its scores and the categories whose rule it breaks
      * @param Closure(array): void $onChecked gets every message the model answered about, for counting; must not throw
+     * @param (Closure(): float)|null $clock monotonic/wall timestamp in seconds (overrideable in tests)
+     * @param (Closure(string): MessageClassifier)|null $classifierFactory creates a classifier per model slug (overrideable in tests)
      */
     public function __construct(
         private PendingRequests $requests,
         private Closure $onBroken,
         private Closure $onChecked,
+        ?Closure $clock = null,
+        ?Closure $classifierFactory = null,
     ) {
+        $this->clock = $clock ?? static fn(): float => microtime(true);
+        $this->classifierFactory = $classifierFactory ?? static fn(string $model): MessageClassifier => new MessageClassifier($model);
     }
 
     /**
@@ -54,12 +76,13 @@ final class ModerationQueue
      */
     public function add(array $message, array $settings): void
     {
-        if (count($this->waiting) >= self::MAX_WAITING) {
-            $oldest = array_shift($this->waiting);
-            Log::line("Message {$oldest['id']} not checked: the queue is full");
+        if ($this->waitingCount >= self::MAX_WAITING) {
+            $this->dropFromLargestQueue();
         }
 
-        $this->waiting[] = $message + ['settings' => $settings, 'addedAt' => microtime(true)];
+        $channelKey = 'c:' . $settings['channelId'];
+        $this->queues[$channelKey][] = $message + ['settings' => $settings, 'addedAt' => ($this->clock)()];
+        $this->waitingCount++;
     }
 
     /**
@@ -71,22 +94,88 @@ final class ModerationQueue
         $this->sendWaiting();
         $isBusy = $this->requests->tick();
 
-        return $this->waiting === [] && !$isBusy ? null : self::BUSY_SECONDS;
+        return $this->waitingCount === 0 && !$isBusy ? null : self::BUSY_SECONDS;
+    }
+
+    /** How many messages are currently waiting in memory across all channels. */
+    public function waitingCount(): int
+    {
+        return $this->waitingCount;
+    }
+
+    /** How many unique score entries are currently held in the in-memory LRU cache. */
+    public function cachedScoreCount(): int
+    {
+        return count($this->scoreCache);
+    }
+
+    /** Stores model scores for (model, language, text) under a fixed-size hash key, evicting the oldest entry past SCORE_CACHE_SIZE. */
+    public function rememberScores(string $model, string $language, string $text, array $scores): void
+    {
+        $key = self::cacheKey($model, $language, $text);
+        unset($this->scoreCache[$key]);
+        $this->scoreCache[$key] = [
+            'scores' => $scores,
+            'expiresAt' => ($this->clock)() + self::SCORE_CACHE_TTL_SECONDS,
+        ];
+
+        while (count($this->scoreCache) > self::SCORE_CACHE_SIZE) {
+            array_shift($this->scoreCache);
+        }
+    }
+
+    /**
+     * Looks up cached scores for (model, language, text), refreshing LRU order on hit and expiring stale entries.
+     *
+     * @return array<string, float>|null
+     */
+    public function lookupScores(string $model, string $language, string $text): ?array
+    {
+        $key = self::cacheKey($model, $language, $text);
+
+        if (!isset($this->scoreCache[$key])) {
+            return null;
+        }
+
+        $entry = $this->scoreCache[$key];
+        unset($this->scoreCache[$key]);
+
+        if ($entry['expiresAt'] <= ($this->clock)()) {
+            return null;
+        }
+
+        // refresh recency so active spam phrases stay cached under LRU eviction
+        $this->scoreCache[$key] = $entry;
+
+        return $entry['scores'];
     }
 
     private function sendWaiting(): void
     {
-        while ($this->checking < self::PARALLEL_REQUESTS && $this->waiting !== []) {
-            $message = array_shift($this->waiting);
-            $waited = microtime(true) - $message['addedAt'];
+        // serve cached or expired messages immediately, and send fresh ones while model slots are free
+        while ($this->waitingCount > 0) {
+            if ($this->checking >= self::PARALLEL_REQUESTS && !$this->nextWaitingIsCacheHitOrStale()) {
+                break;
+            }
+
+            $message = $this->dequeueFair();
+            $now = ($this->clock)();
+            $waited = $now - $message['addedAt'];
 
             if ($waited > self::MAX_WAIT_SECONDS) {
-                Log::line(sprintf('Message %s not checked: it waited %d s', $message['id'], $waited));
+                Log::line(sprintf('Message %s not checked: it waited %.1f s', $message['id'], $waited));
+                continue;
+            }
+
+            $settings = $message['settings'];
+            $cached = $this->lookupScores($settings['model'], $settings['language'], $message['text']);
+
+            if ($cached !== null) {
+                $this->applyScores($message, $cached, $waited, null);
                 continue;
             }
 
             try {
-                $settings = $message['settings'];
                 $request = $this->classifier($settings['model'])->scoresRequest($message['text'], $settings['language']);
             } catch (Throwable $error) {
                 $this->logFailure($message, 'not checked', $error);
@@ -94,7 +183,7 @@ final class ModerationQueue
             }
 
             $this->checking++;
-            $sentAt = microtime(true);
+            $sentAt = ($this->clock)();
             $this->requests->send(
                 $request,
                 fn(CurlHandle $done, ?string $response) => $this->finish($message, $done, $response, $sentAt),
@@ -102,32 +191,122 @@ final class ModerationQueue
         }
     }
 
-    /** Reads the model's answer for one message, logs the decision and passes on a broken rule; an error costs only this message. */
+    /** Whether the next round-robin message can finish without taking a model slot (already stale or cached). */
+    private function nextWaitingIsCacheHitOrStale(): bool
+    {
+        $firstKey = array_key_first($this->queues);
+
+        if ($firstKey === null) {
+            return false;
+        }
+
+        $message = $this->queues[$firstKey][0];
+        $now = ($this->clock)();
+
+        if ($now - $message['addedAt'] > self::MAX_WAIT_SECONDS) {
+            return true;
+        }
+
+        $settings = $message['settings'];
+        $key = self::cacheKey($settings['model'], $settings['language'], $message['text']);
+
+        return isset($this->scoreCache[$key]) && $this->scoreCache[$key]['expiresAt'] > $now;
+    }
+
+    /** Pops the oldest message from the next channel in round-robin order and rotates that channel to the back. */
+    private function dequeueFair(): array
+    {
+        $channelKey = (string) array_key_first($this->queues);
+        $channelQueue = $this->queues[$channelKey];
+        unset($this->queues[$channelKey]);
+
+        $message = array_shift($channelQueue);
+        $this->waitingCount--;
+
+        if ($channelQueue !== []) {
+            $this->queues[$channelKey] = $channelQueue;
+        }
+
+        return $message;
+    }
+
+    /** Drops one oldest message from whichever channel currently holds the most queued messages. */
+    private function dropFromLargestQueue(): void
+    {
+        $largestKey = null;
+        $largestCount = -1;
+
+        foreach ($this->queues as $key => $messages) {
+            $count = count($messages);
+
+            if ($count > $largestCount) {
+                $largestCount = $count;
+                $largestKey = $key;
+            }
+        }
+
+        if ($largestKey === null) {
+            return;
+        }
+
+        $oldest = array_shift($this->queues[$largestKey]);
+        $this->waitingCount--;
+
+        if ($this->queues[$largestKey] === []) {
+            unset($this->queues[$largestKey]);
+        }
+
+        Log::line("Message {$oldest['id']} not checked: the queue is full");
+    }
+
+    /** Reads the model's answer for one message, caches the scores and evaluates channel rules; an error costs only this message. */
     private function finish(array $message, CurlHandle $request, ?string $response, float $sentAt): void
     {
         $this->checking--;
         $settings = $message['settings'];
-        $levels = array_map(fn(array $rule): string => $rule['level'], $settings['rules']);
 
         try {
-            $classifier = $this->classifier($settings['model']);
-            $scores = $classifier->readScores($request, $response, $settings['language']);
-            $broken = $classifier->brokenRules($scores, $settings['language'], $levels);
+            $scores = $this->classifier($settings['model'])->readScores($request, $response, $settings['language']);
         } catch (Throwable $error) {
             $this->logFailure($message, 'not checked', $error);
             return;
         }
 
+        $this->rememberScores($settings['model'], $settings['language'], $message['text'], $scores);
+        $this->applyScores($message, $scores, $sentAt - $message['addedAt'], ($this->clock)() - $sentAt);
+    }
+
+    /**
+     * Evaluates $scores against the message's channel rules, logs the decision without text, counts the check
+     * and invokes $onBroken when at least one rule was broken. $checkedInSeconds is null on a cache hit.
+     *
+     * @param array<string, float> $scores
+     */
+    private function applyScores(array $message, array $scores, float $waitedSeconds, ?float $checkedInSeconds): void
+    {
+        $settings = $message['settings'];
+        $levels = array_map(fn(array $rule): string => $rule['level'], $settings['rules']);
+
+        try {
+            $broken = $this->classifier($settings['model'])->brokenRules($scores, $settings['language'], $levels);
+        } catch (Throwable $error) {
+            $this->logFailure($message, 'not checked', $error);
+            return;
+        }
+
+        $timing = $checkedInSeconds === null
+            ? sprintf('waited %.1f s, cached', $waitedSeconds)
+            : sprintf('waited %.1f s, checked in %.1f s', $waitedSeconds, $checkedInSeconds);
+
         Log::line(sprintf(
-            'Message %s in channel %s: %s | %s | waited %.1f s, checked in %.1f s',
+            'Message %s in channel %s: %s | %s | %s',
             $message['id'],
             $message['channelId'],
             $broken === []
                 ? 'allowed'
                 : 'breaks ' . implode(', ', array_map(fn(string $category): string => "$category ({$levels[$category]})", $broken)),
             implode(', ', array_map(fn(string $category, float $score): string => sprintf('%s %.2f', $category, $score), array_keys($scores), $scores)),
-            $sentAt - $message['addedAt'],
-            microtime(true) - $sentAt,
+            $timing,
         ));
 
         ($this->onChecked)($message);
@@ -145,7 +324,13 @@ final class ModerationQueue
 
     private function classifier(string $model): MessageClassifier
     {
-        return $this->classifiers[$model] ??= new MessageClassifier($model);
+        return $this->classifiers[$model] ??= ($this->classifierFactory)($model);
+    }
+
+    /** Fixed-size hash key so the cache never retains raw text of clean messages in memory. */
+    private static function cacheKey(string $model, string $language, string $text): string
+    {
+        return hash('sha256', $model . "\0" . $language . "\0" . trim($text));
     }
 
     /** The reason names the model, the service or the status, never the text of the message. */

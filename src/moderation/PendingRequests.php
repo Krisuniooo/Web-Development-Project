@@ -7,43 +7,135 @@ namespace App\Moderation;
 use Closure;
 use CurlHandle;
 use CurlMultiHandle;
+use Throwable;
 
 /**
  * The HTTP requests the bot sends without waiting for them, such as questions to the model and deletions on Discord.
- * tick() moves them all on at once and hands each finished one to its callback.
+ * tick() moves them all on at once, dispatches any delayed retries whose wait has elapsed, captures response headers
+ * (for HTTP 429 Retry-After handling) and hands each finished request to its callback.
  */
 final class PendingRequests
 {
     private CurlMultiHandle $requests;
 
-    /** @var array<int, Closure(CurlHandle, ?string): void> by the id of the request */
+    /** @var array<int, Closure(CurlHandle, ?string, array<string, string>): void> by the id of the request */
     private array $whenDone = [];
 
-    public function __construct()
+    /** @var array<int, array<string, string>> lowercased response headers by the id of the request */
+    private array $headers = [];
+
+    /** @var list<array{sendAt: float, makeRequest: Closure(): CurlHandle, whenDone: Closure(CurlHandle, ?string, array<string, string>): void, onError: ?Closure(Throwable): void}> */
+    private array $delayed = [];
+
+    /** @var Closure(): float */
+    private Closure $clock;
+
+    /** @param (Closure(): float)|null $clock monotonic/wall timestamp in seconds (overrideable in tests) */
+    public function __construct(?Closure $clock = null)
     {
         $this->requests = curl_multi_init();
+        $this->clock = $clock ?? static fn(): float => microtime(true);
     }
 
-    /** @param Closure(CurlHandle, ?string): void $whenDone gets the finished request and what it returned; must not throw */
+    /** @param Closure(CurlHandle, ?string, array<string, string>): void $whenDone gets the finished request, body and headers; must not throw */
     public function send(CurlHandle $request, Closure $whenDone): void
     {
+        $id = spl_object_id($request);
+        $this->headers[$id] = [];
+
+        curl_setopt($request, CURLOPT_HEADERFUNCTION, function (CurlHandle $handle, string $line) use ($id): int {
+            $trimmed = trim($line);
+
+            // reset captured headers on a new HTTP response status line (e.g. after redirects)
+            if (str_starts_with($trimmed, 'HTTP/')) {
+                $this->headers[$id] = [];
+            } elseif (str_contains($trimmed, ':')) {
+                [$name, $value] = explode(':', $trimmed, 2);
+                $this->headers[$id][strtolower(trim($name))] = trim($value);
+            }
+
+            return strlen($line);
+        });
+
         curl_multi_add_handle($this->requests, $request);
-        $this->whenDone[spl_object_id($request)] = $whenDone;
+        $this->whenDone[$id] = $whenDone;
+    }
+
+    /**
+     * Schedules a request to be built and sent after $delaySeconds without blocking the bot's event loop,
+     * used for HTTP 429 Retry-After backoff.
+     *
+     * @param Closure(): CurlHandle $makeRequest
+     * @param Closure(CurlHandle, ?string, array<string, string>): void $whenDone
+     * @param (Closure(Throwable): void)|null $onError called if $makeRequest throws when due
+     */
+    public function sendAfter(float $delaySeconds, Closure $makeRequest, Closure $whenDone, ?Closure $onError = null): void
+    {
+        $this->delayed[] = [
+            'sendAt' => ($this->clock)() + max(0.0, $delaySeconds),
+            'makeRequest' => $makeRequest,
+            'whenDone' => $whenDone,
+            'onError' => $onError,
+        ];
+    }
+
+    /** How many delayed retries are currently waiting to be sent. */
+    public function delayedCount(): int
+    {
+        return count($this->delayed);
     }
 
     /** Moves the requests on and hands over the finished ones, never waiting. Returns whether any are still on the way. */
     public function tick(): bool
     {
+        $this->dispatchDue();
         curl_multi_exec($this->requests, $stillRunning);
 
         while (($finished = curl_multi_info_read($this->requests)) !== false) {
             $request = $finished['handle'];
-            $whenDone = $this->whenDone[spl_object_id($request)];
-            unset($this->whenDone[spl_object_id($request)]);
+            $id = spl_object_id($request);
+            $whenDone = $this->whenDone[$id];
+            $headers = $this->headers[$id] ?? [];
+            unset($this->whenDone[$id], $this->headers[$id]);
             curl_multi_remove_handle($this->requests, $request);
-            $whenDone($request, curl_multi_getcontent($request));
+            $whenDone($request, curl_multi_getcontent($request), $headers);
         }
 
-        return $this->whenDone !== [];
+        return $this->whenDone !== [] || $this->delayed !== [];
+    }
+
+    /** Sends any delayed retries whose wait period has elapsed. */
+    private function dispatchDue(): void
+    {
+        if ($this->delayed === []) {
+            return;
+        }
+
+        $now = ($this->clock)();
+        $remaining = [];
+        $due = [];
+
+        foreach ($this->delayed as $item) {
+            if ($item['sendAt'] <= $now) {
+                $due[] = $item;
+            } else {
+                $remaining[] = $item;
+            }
+        }
+
+        $this->delayed = $remaining;
+
+        foreach ($due as $item) {
+            try {
+                $request = ($item['makeRequest'])();
+            } catch (Throwable $error) {
+                if ($item['onError'] !== null) {
+                    ($item['onError'])($error);
+                }
+                continue;
+            }
+
+            $this->send($request, $item['whenDone']);
+        }
     }
 }

@@ -12,15 +12,16 @@ use App\Model\ChannelRule;
 use App\Model\ModerationEvent;
 use App\Repository\ChannelRepository;
 use App\Repository\ModerationEventRepository;
+use Closure;
 use CurlHandle;
 use PDO;
 use Throwable;
 
 /**
  * Acts on a message that breaks a rule of its channel, the same on every platform: picks the rule with the strongest
- * action, runs that action without waiting (flag, delete or timeout) and saves the event once done or failed.
- * It also counts every message the model checked, so the panel can show that the bot works.
- * Each platform supplies the HTTP requests for deleting messages and timing out authors.
+ * action, runs that action without waiting (flag, delete or timeout), retries cleanly on HTTP 429 rate limits and
+ * saves the event once done or failed. It also counts every message the model checked, so the panel can show that
+ * the bot works. Each platform supplies the HTTP requests for deleting messages and timing out authors.
  */
 abstract class Moderator
 {
@@ -32,6 +33,11 @@ abstract class Moderator
     ];
     // the longest reason of a failed action that is kept
     private const FAILURE_LENGTH = 200;
+    // non-blocking HTTP 429 retry limits; longer platform waits fail cleanly instead of acting late
+    public const MAX_RATE_LIMIT_RETRIES = 2;
+    public const MAX_RETRY_AFTER_SECONDS = 10.0;
+    private const MIN_RETRY_AFTER_SECONDS = 0.1;
+    private const DEFAULT_RETRY_AFTER_SECONDS = 1.0;
 
     private ?PDO $pdo = null;
 
@@ -90,6 +96,62 @@ abstract class Moderator
     }
 
     /**
+     * How many seconds to wait before retrying an HTTP 429 response, or null when the status is not 429
+     * or the platform asks to wait longer than MAX_RETRY_AFTER_SECONDS.
+     *
+     * @param array<string, string> $headers lowercased HTTP response headers
+     */
+    public static function retryAfterSeconds(int $status, ?string $response, array $headers = [], ?float $now = null): ?float
+    {
+        if ($status !== 429) {
+            return null;
+        }
+
+        $seconds = null;
+
+        // Discord includes exact fractional seconds in the 429 JSON body
+        if ($response !== null && $response !== '') {
+            $body = json_decode($response, true);
+
+            if (is_array($body) && is_numeric($body['retry_after'] ?? null)) {
+                $seconds = (float) $body['retry_after'];
+            }
+        }
+
+        // fall back to standard and platform-specific rate-limit headers
+        if ($seconds === null && is_numeric($headers['x-ratelimit-reset-after'] ?? null)) {
+            $seconds = (float) $headers['x-ratelimit-reset-after'];
+        }
+
+        if ($seconds === null && isset($headers['retry-after'])) {
+            $retryHeader = $headers['retry-after'];
+
+            if (is_numeric($retryHeader)) {
+                $seconds = (float) $retryHeader;
+            } else {
+                $parsed = strtotime($retryHeader);
+
+                if ($parsed !== false) {
+                    $seconds = $parsed - ($now ?? microtime(true));
+                }
+            }
+        }
+
+        // Twitch reports the reset time as a Unix timestamp in seconds
+        if ($seconds === null && is_numeric($headers['ratelimit-reset'] ?? null)) {
+            $seconds = (float) $headers['ratelimit-reset'] - ($now ?? microtime(true));
+        }
+
+        $seconds ??= self::DEFAULT_RETRY_AFTER_SECONDS;
+
+        if ($seconds > self::MAX_RETRY_AFTER_SECONDS) {
+            return null;
+        }
+
+        return max(self::MIN_RETRY_AFTER_SECONDS, $seconds);
+    }
+
+    /**
      * @param array $message from ModerationQueue, with the settings of its channel
      * @param array<string, float> $scores
      * @param list<string> $broken the categories whose rule the message breaks
@@ -120,7 +182,7 @@ abstract class Moderator
 
         if ($action === ChannelRule::ACTION_DELETE) {
             $this->sendAction(
-                $this->deleteRequest($message['channelId'], $message['id']),
+                fn(): CurlHandle => $this->deleteRequest($message['channelId'], $message['id']),
                 $this->checkDeleted(...),
                 $message,
                 $category,
@@ -145,7 +207,7 @@ abstract class Moderator
             ? sprintf('timed out (%ds, escalated on offence #%d)', $duration, $priorOffences + 1)
             : "timed out ({$duration}s)";
         $this->sendAction(
-            $this->timeoutRequest($message['serverId'], $message['authorId'], $duration, $reason),
+            fn(): CurlHandle => $this->timeoutRequest($message['serverId'], $message['authorId'], $duration, $reason),
             $this->checkTimedOut(...),
             $message,
             $category,
@@ -168,9 +230,14 @@ abstract class Moderator
         }
     }
 
-    /** Sends one moderation action asynchronously and logs + records the outcome (or platform refusal reason). */
+    /**
+     * Sends one moderation action asynchronously, retrying non-blockingly on short HTTP 429 rate limits,
+     * and logs + records the final outcome (or platform refusal reason).
+     *
+     * @param Closure(): CurlHandle $makeRequest
+     */
     private function sendAction(
-        CurlHandle $request,
+        Closure $makeRequest,
         callable $check,
         array $message,
         string $category,
@@ -178,45 +245,105 @@ abstract class Moderator
         float $score,
         string $doneLabel,
         string $failedLabel,
+        int $attempt = 0,
     ): void {
-        $this->requests->send(
-            $request,
-            function (CurlHandle $done, ?string $response) use ($check, $message, $category, $action, $score, $doneLabel, $failedLabel): void {
-                try {
-                    $check($done, $response);
-                } catch (Throwable $error) {
-                    Log::line(sprintf('Message %s %s: %s', $message['id'], $failedLabel, $error->getMessage()));
-                    // saved too, with the platform's reason, so the panel shows why the action failed
-                    $this->save($message, $category, $action, $score, $error->getMessage());
+        $onBuildError = function (Throwable $error) use ($message, $category, $action, $score, $failedLabel): void {
+            Log::line(sprintf('Message %s %s: %s', $message['id'], $failedLabel, $error->getMessage()));
+            $this->save($message, $category, $action, $score, $error->getMessage());
+        };
+
+        $onDone = null;
+        $onDone = function (CurlHandle $done, ?string $response, array $headers = []) use (
+            &$onDone,
+            &$attempt,
+            $makeRequest,
+            $check,
+            $message,
+            $category,
+            $action,
+            $score,
+            $doneLabel,
+            $failedLabel,
+            $onBuildError,
+        ): void {
+            if (curl_errno($done) === 0 && $attempt < self::MAX_RATE_LIMIT_RETRIES) {
+                $status = (int) curl_getinfo($done, CURLINFO_RESPONSE_CODE);
+                $delay = self::retryAfterSeconds($status, $response, $headers);
+
+                if ($delay !== null) {
+                    $attempt++;
+                    Log::line(sprintf(
+                        'Message %s rate limited (HTTP 429), retrying in %.1f s (attempt %d/%d)',
+                        $message['id'],
+                        $delay,
+                        $attempt,
+                        self::MAX_RATE_LIMIT_RETRIES,
+                    ));
+                    $this->requests->sendAfter($delay, $makeRequest, $onDone, $onBuildError);
                     return;
                 }
+            }
 
-                Log::line(sprintf('Message %s %s for %s', $message['id'], $doneLabel, $category));
-                $this->save($message, $category, $action, $score);
-            },
-        );
-    }
+            try {
+                $check($done, $response);
+            } catch (Throwable $error) {
+                Log::line(sprintf('Message %s %s: %s', $message['id'], $failedLabel, $error->getMessage()));
+                // saved too, with the platform's reason, so the panel shows why the action failed
+                $this->save($message, $category, $action, $score, $error->getMessage());
+                return;
+            }
 
-    /** Best-effort deletion paired with timeout/ban on platforms where punishing the author leaves their message behind. */
-    private function deleteQuietly(array $message): void
-    {
+            Log::line(sprintf('Message %s %s for %s', $message['id'], $doneLabel, $category));
+            $this->save($message, $category, $action, $score);
+        };
+
         try {
-            $request = $this->deleteRequest($message['channelId'], $message['id']);
+            $request = $makeRequest();
         } catch (Throwable $error) {
-            Log::line(sprintf('Message %s companion delete skipped: %s', $message['id'], $error->getMessage()));
+            $onBuildError($error);
             return;
         }
 
-        $this->requests->send(
-            $request,
-            function (CurlHandle $done, ?string $response) use ($message): void {
-                try {
-                    $this->checkDeleted($done, $response);
-                } catch (Throwable $error) {
-                    Log::line(sprintf('Message %s companion delete failed: %s', $message['id'], $error->getMessage()));
+        $this->requests->send($request, $onDone);
+    }
+
+    /** Best-effort deletion paired with timeout on platforms where punishing the author leaves their message behind. */
+    private function deleteQuietly(array $message): void
+    {
+        $makeRequest = fn(): CurlHandle => $this->deleteRequest($message['channelId'], $message['id']);
+        $onError = static function (Throwable $error) use ($message): void {
+            Log::line(sprintf('Message %s companion delete skipped: %s', $message['id'], $error->getMessage()));
+        };
+
+        $attempt = 0;
+        $onDone = null;
+        $onDone = function (CurlHandle $done, ?string $response, array $headers = []) use (&$onDone, &$attempt, $makeRequest, $message, $onError): void {
+            if (curl_errno($done) === 0 && $attempt < 1) {
+                $status = (int) curl_getinfo($done, CURLINFO_RESPONSE_CODE);
+                $delay = self::retryAfterSeconds($status, $response, $headers);
+
+                if ($delay !== null) {
+                    $attempt++;
+                    $this->requests->sendAfter($delay, $makeRequest, $onDone, $onError);
+                    return;
                 }
-            },
-        );
+            }
+
+            try {
+                $this->checkDeleted($done, $response);
+            } catch (Throwable $error) {
+                Log::line(sprintf('Message %s companion delete failed: %s', $message['id'], $error->getMessage()));
+            }
+        };
+
+        try {
+            $request = $makeRequest();
+        } catch (Throwable $error) {
+            $onError($error);
+            return;
+        }
+
+        $this->requests->send($request, $onDone);
     }
 
     /** Counts a message the model checked, whether it broke a rule or not. Only the number is kept. */

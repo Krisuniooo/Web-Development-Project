@@ -6,11 +6,14 @@ namespace App\Discord;
 
 use App\Config;
 use App\Database;
+use App\Log;
 use App\Moderation\ModerationQueue;
 use App\Repository\ChannelRepository;
 use App\Repository\ServerRepository;
 use App\Repository\ServiceStatusRepository;
+use DateTimeImmutable;
 use RuntimeException;
+use Throwable;
 
 /**
  * Turns Gateway events into changes in the database: which servers the bot is on,
@@ -21,6 +24,8 @@ use RuntimeException;
 final class DiscordEvents
 {
     private const PLATFORM = 'discord';
+    // skip replayed messages older than this so reconnects never produce confusing delayed moderation
+    public const MAX_MESSAGE_AGE_SECONDS = 15;
 
     private ?ServerRepository $servers = null;
     private ?ChannelRepository $channels = null;
@@ -90,11 +95,11 @@ final class DiscordEvents
                 $this->servers()->markRemoved(self::PLATFORM, $id);
             }
         } elseif ($type === 'MESSAGE_CREATE') {
-            $this->checkMessage($data);
+            $this->checkMessage($data, isEdit: false);
         } elseif ($type === 'MESSAGE_UPDATE' && is_string($data['edited_timestamp'] ?? null)) {
             // an edited message is checked like a new one, so a clean text cannot be changed into a bad one;
             // without the time of an edit the update is Discord's own, such as a link preview added to the same text
-            $this->checkMessage($data);
+            $this->checkMessage($data, isEdit: true);
         }
     }
 
@@ -130,8 +135,29 @@ final class DiscordEvents
         $this->status = null;
     }
 
+    /**
+     * Whether a Discord message (or its edit) is older than MAX_MESSAGE_AGE_SECONDS, such as a stale event
+     * replayed after a longer disconnect. Edits are judged by edited_timestamp so editing an old message is still checked.
+     */
+    public static function isTooOld(array $message, bool $isEdit = false, ?float $now = null): bool
+    {
+        $raw = $isEdit ? ($message['edited_timestamp'] ?? null) : ($message['timestamp'] ?? null);
+
+        if (!is_string($raw) || $raw === '') {
+            return false;
+        }
+
+        try {
+            $sentAt = (float) (new DateTimeImmutable($raw))->format('U.u');
+        } catch (Throwable) {
+            return false;
+        }
+
+        return (($now ?? microtime(true)) - $sentAt) > self::MAX_MESSAGE_AGE_SECONDS;
+    }
+
     /** Puts a message from a moderated channel in the queue for the model, with the settings its channel has now. */
-    private function checkMessage(array $message): void
+    private function checkMessage(array $message, bool $isEdit = false): void
     {
         $text = $message['content'] ?? null;
         $serverId = $message['guild_id'] ?? null;
@@ -158,6 +184,11 @@ final class DiscordEvents
         $settings = $this->channels()->moderationSettings(self::PLATFORM, $serverId, $channelId);
 
         if ($settings === null) {
+            return;
+        }
+
+        if (self::isTooOld($message, $isEdit)) {
+            Log::line(sprintf('Message %s skipped: older than %d s', $messageId, self::MAX_MESSAGE_AGE_SECONDS));
             return;
         }
 

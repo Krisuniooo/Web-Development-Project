@@ -133,4 +133,30 @@ final class ModeratorTest extends TestCase
         $this->assertThrows(RuntimeException::class, fn() => $client->timeoutUserRequest('100/../1', '200', 600, 'reason'));
         $this->assertThrows(RuntimeException::class, fn() => $client->timeoutUserRequest('100', 'not-digits', 600, 'reason'));
     }
+
+    public function testRetryAfterParsesDiscordAndTwitchRateLimitHintsAndCapsLongWaits(): void
+    {
+        $now = 1_700_000_000.0;
+
+        // non-429 responses never schedule a rate-limit retry
+        $this->assertSame(null, Moderator::retryAfterSeconds(403, '{"retry_after": 1.0}', ['retry-after' => '1'], $now));
+        $this->assertSame(null, Moderator::retryAfterSeconds(500, null, [], $now));
+
+        // Discord JSON body retry_after takes precedence (exact fractional seconds)
+        $this->assertSame(1.25, Moderator::retryAfterSeconds(429, '{"retry_after": 1.25}', ['retry-after' => '2'], $now));
+        // Discord header fallback
+        $this->assertSame(2.5, Moderator::retryAfterSeconds(429, null, ['x-ratelimit-reset-after' => '2.5'], $now));
+        // standard numeric Retry-After and HTTP-date Retry-After
+        $this->assertSame(3.0, Moderator::retryAfterSeconds(429, null, ['retry-after' => '3'], $now));
+        $httpDate = gmdate('D, d M Y H:i:s', (int) $now + 4) . ' GMT';
+        $this->assertSame(4.0, Moderator::retryAfterSeconds(429, null, ['retry-after' => $httpDate], $now));
+        // Twitch Ratelimit-Reset Unix timestamp
+        $this->assertSame(2.0, Moderator::retryAfterSeconds(429, null, ['ratelimit-reset' => (string) ((int) $now + 2)], $now));
+        // missing hints fall back to 1.0 s; zero/past hints clamp up to 0.1 s
+        $this->assertSame(1.0, Moderator::retryAfterSeconds(429, null, [], $now));
+        $this->assertSame(0.1, Moderator::retryAfterSeconds(429, '{"retry_after": 0}', [], $now));
+        // waits longer than MAX_RETRY_AFTER_SECONDS fail cleanly instead of retrying prematurely
+        $this->assertSame(null, Moderator::retryAfterSeconds(429, '{"retry_after": 15.0}', [], $now));
+        $this->assertSame(null, Moderator::retryAfterSeconds(429, null, ['ratelimit-reset' => (string) ((int) $now + 30)], $now));
+    }
 }
