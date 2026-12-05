@@ -37,6 +37,7 @@ $routing->post('/app/channels/language', ChannelController::class, 'setLanguage'
 $routing->post('/app/channels/status', ChannelController::class, 'setStatus');
 $routing->post('/app/channels/connect', ChannelController::class, 'connect');
 $routing->post('/app/channels/change', ChannelController::class, 'change');
+$routing->post('/app/channels/disconnect', ChannelController::class, 'disconnect');
 $routing->get('/app/models', PanelController::class, 'models');
 $routing->post('/app/models/model', ChannelController::class, 'setModel');
 $routing->get('/app/limits', PanelController::class, 'limits');

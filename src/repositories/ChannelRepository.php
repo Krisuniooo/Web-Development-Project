@@ -167,6 +167,15 @@ final class ChannelRepository
         ]);
     }
 
+    /** Removes a channel along with its rules, check counts and moderation events (ON DELETE CASCADE). */
+    public function delete(int $channelId): bool
+    {
+        $statement = $this->pdo->prepare('DELETE FROM channels WHERE id = :id');
+        $statement->execute(['id' => $channelId]);
+
+        return $statement->rowCount() === 1;
+    }
+
     /**
      * What the bot needs to check a message from this channel and act on it, or null when it does not moderate it:
      * the server was removed, the channel is not saved for this server, or it is paused.

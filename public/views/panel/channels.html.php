@@ -69,10 +69,11 @@
                 <?php
                 $channel = $item['channel'];
                 $isChanging = $slot === $changingSlot;
+                $isDisconnecting = $slot === $disconnectingSlot;
                 $status = $e($channel->getStatus());
                 $name = $e($channel->getName());
                 ?>
-                <li class="panel-card<?= $isChanging ? ' is-changing' : '' ?>">
+                <li class="panel-card<?= $isChanging ? ' is-changing' : ($isDisconnecting ? ' is-disconnecting' : '') ?>">
                     <div class="panel-card--head">
                         <span class="panel-card--icon" aria-hidden="true"><i class="fa-solid fa-hashtag"></i></span>
                         <div class="panel-card--identity">
@@ -82,21 +83,27 @@
                                 <span class="panel-card--status is-<?= $status ?>"><?= $t('channels.status.' . $channel->getStatus()) ?></span>
                             </p>
                         </div>
-                        <?php if (!$isChanging): ?>
+                        <?php if (!$isChanging && !$isDisconnecting): ?>
                             <?php $isPaused = $channel->isPaused(); ?>
                             <form method="post" action="/app/channels/status">
                                 <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                                 <input type="hidden" name="channel" value="<?= $channel->getId() ?>" />
                                 <input type="hidden" name="status" value="<?= $isPaused ? \App\Model\Channel::STATUS_ACTIVE : \App\Model\Channel::STATUS_PAUSED ?>" />
-                                <button type="submit" class="panel-button is-quiet">
+                                <button type="submit" class="panel-button is-quiet" title="<?= $t($isPaused ? 'channels.resume' : 'channels.pause') ?>">
                                     <i class="fa-solid <?= $isPaused ? 'fa-play' : 'fa-pause' ?>" aria-hidden="true"></i>
                                     <span><?= $t($isPaused ? 'channels.resume' : 'channels.pause') ?></span>
                                 </button>
                             </form>
                             <?php if ($canChange): ?>
-                                <a href="/app/channels?change=<?= (int) $slot ?>" class="panel-button is-quiet">
+                                <a href="/app/channels?change=<?= (int) $slot ?>" class="panel-button is-quiet" title="<?= $t('channels.change') ?>">
                                     <i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>
                                     <span><?= $t('channels.change') ?></span>
+                                </a>
+                            <?php endif; ?>
+                            <?php if ($canDisconnect): ?>
+                                <a href="/app/channels?disconnect=<?= (int) $slot ?>" class="panel-button is-quiet" title="<?= $t('channels.disconnect') ?>">
+                                    <i class="fa-solid fa-link-slash" aria-hidden="true"></i>
+                                    <span><?= $t('channels.disconnect') ?></span>
                                 </a>
                             <?php endif; ?>
                         <?php endif; ?>
@@ -131,6 +138,23 @@
                                 </div>
                             </form>
                         <?php endif; ?>
+                    <?php elseif ($isDisconnecting): ?>
+                        <?php // asks for confirmation before removing the channel, without relying on JavaScript ?>
+                        <form method="post" action="/app/channels/disconnect" class="panel-card--body">
+                            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
+                            <input type="hidden" name="channel" value="<?= $channel->getId() ?>" />
+                            <p class="panel-card--message is-error">
+                                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                                <span><?= sprintf($t('channels.disconnect_confirm'), $name) ?></span>
+                            </p>
+                            <div class="panel-card--actions">
+                                <a href="/app/channels" class="panel-button is-quiet"><?= $t('channels.cancel') ?></a>
+                                <button type="submit" class="panel-button is-danger">
+                                    <i class="fa-solid fa-link-slash" aria-hidden="true"></i>
+                                    <?= $t('channels.disconnect_submit') ?>
+                                </button>
+                            </div>
+                        </form>
                     <?php elseif ($item['languages'] === []): ?>
                         <?php // a model without settings has nothing to choose from, so only the saved language is shown ?>
                         <div class="panel-card--body">

@@ -135,6 +135,14 @@
     0 1rem 2.5rem -1.5rem color-mix(in srgb, var(--color-accent) 55%, transparent);
 }
 
+/* the card asking for confirmation before disconnecting a channel */
+.panel-card.is-disconnecting {
+  border-color: var(--color-danger);
+  box-shadow:
+    0 0 0 1px var(--color-danger),
+    0 1rem 2.5rem -1.5rem color-mix(in srgb, var(--color-danger) 55%, transparent);
+}
+
 /* a free place: only an outline, so it does not look like a connected channel */
 .panel-card.is-free {
   border-style: dashed;
@@ -300,6 +308,15 @@
   color: var(--color-text);
 }
 
+/* a destructive action that removes settings or logs, such as disconnecting a channel */
+.panel-button.is-danger {
+  background: var(--color-danger);
+  color: var(--color-background);
+}
+.panel-button.is-danger:hover {
+  background: color-mix(in srgb, var(--color-danger) 85%, var(--color-text));
+}
+
 /* the tick waits on the right, in the button's own padding, so showing it never changes the width */
 .panel-button.is-tonal {
   position: relative;
@@ -452,7 +469,23 @@
   font-weight: 600;
 }
 
-/* a narrow card, as on a phone: less space around, the head's button only as its icon, the buttons across the card */
+/* on medium/narrow cards the head's buttons collapse to icons so the channel name keeps its room */
+@container (max-width: 34rem) {
+  .panel-card--head .panel-button {
+    width: 2.25rem;
+    padding: 0;
+  }
+  .panel-card--head .panel-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* a narrow card, as on a phone: less space around, the action buttons across the card */
 @container (max-width: 26rem) {
   .panel-card--head {
     padding: var(--space-2);
@@ -465,18 +498,6 @@
     height: 2.5rem;
     border-radius: 0.75rem;
     font-size: 1rem;
-  }
-  .panel-card--head .panel-button {
-    width: 2.25rem;
-    padding: 0;
-  }
-  .panel-card--head .panel-button span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
   .panel-card--actions > * {
     flex: 1;

@@ -223,16 +223,25 @@ final class PanelController extends AbstractPanelController
         // only a platform whose bot is invited chooses channels here; a server that is its own only chat cannot move settings
         $canChooseChannel = $this->platform($user['platform'])['connect'] === 'invite';
         $canChange = $canChooseChannel && $channelSlots !== null && count($channelSlots) > 1;
+        // on a platform whose channel is its own server (Twitch), only the owner can disconnect it, as only they can reconnect it
+        $canDisconnect = $channelSlots !== null && ($canChooseChannel || $managedServer['id'] === $user['id']);
         // the slot whose channel is being changed, after "Change channel"; only a slot with a channel counts
         $changingSlot = filter_var($_GET['change'] ?? null, FILTER_VALIDATE_INT);
         $changingSlot = $canChange && is_int($changingSlot) && isset($channelSlots[$changingSlot]) ? $changingSlot : null;
+        // the slot asking for confirmation before disconnecting; mutually exclusive with changing
+        $disconnectingSlot = filter_var($_GET['disconnect'] ?? null, FILTER_VALIDATE_INT);
+        $disconnectingSlot = $changingSlot === null && $canDisconnect && is_int($disconnectingSlot) && isset($channelSlots[$disconnectingSlot])
+            ? $disconnectingSlot
+            : null;
 
         $this->renderSection('channels', $user, $managedServer, [
             'channelSlots' => $channelSlots,
             'canChange' => $canChange,
+            'canDisconnect' => $canDisconnect,
             'botName' => $this->botName($user['platform']),
             'botIsModerator' => $this->botIsModerator($user['platform'], $managedServer['id']),
             'changingSlot' => $changingSlot,
+            'disconnectingSlot' => $disconnectingSlot,
             // Discord is asked only when the platform chooses channels here and there is a free slot or a change
             'channelChoice' => $canChooseChannel && $channelSlots !== null && (in_array(null, $channelSlots, true) || $changingSlot !== null)
                 ? $this->channelChoice($managedServer['id'], $channelSlots)

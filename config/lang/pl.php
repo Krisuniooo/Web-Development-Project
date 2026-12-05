@@ -166,6 +166,13 @@ return [
     "channels.cancel" => "Anuluj",
     "channels.changed" => "Zmieniono kanał. Język i zasady przeszły na nowy.",
     "channels.change_error" => "Nie udało się zmienić kanału. Odśwież stronę i spróbuj ponownie.",
+    "channels.disconnect" => "Odłącz",
+    "channels.disconnect_confirm" => "Odłączyć #%s? Bot przestanie go moderować, a jego język, zasady i logi zostaną usunięte.",
+    "channels.disconnect_confirm@twitch" => "Odłączyć %s? Bot przestanie moderować ten czat. Ustawienia zostaną przez 30 dni na wypadek ponownego podłączenia, a bota możesz też zdjąć na czacie Twitcha komendą /unmod.",
+    "channels.disconnect_submit" => "Odłącz kanał",
+    "channels.disconnected" => "Odłączono kanał.",
+    "channels.disconnected@twitch" => "Odłączono kanał. Możesz go tu ponownie podłączyć w dowolnej chwili.",
+    "channels.disconnect_error" => "Nie udało się odłączyć kanału. Odśwież stronę i spróbuj ponownie.",
     "channels.discord_error" => "Nie udało się pobrać kanałów z Discorda. Odśwież stronę za chwilę.",
     "channels.none_visible" => "Bot nie widzi żadnego innego kanału tekstowego. Daj mu na Discordzie dostęp do kanału i za pół minuty odśwież stronę.",
 

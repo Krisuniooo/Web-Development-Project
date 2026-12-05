@@ -205,6 +205,40 @@ final class ChannelController extends AbstractPanelController
         $this->redirect('/app/channels');
     }
 
+    /**
+     * Disconnects a channel of the chosen server: on a platform with channel slots (Discord), frees the slot and
+     * removes the channel's rules and logs; on a platform where the server is its own only chat (Twitch), only the
+     * owner may disconnect it, marking the channel as removed so it can be reconnected later from the servers tab.
+     */
+    public function disconnect(): void
+    {
+        [$user, $managedServer] = $this->requireForm();
+
+        $isServerChat = $this->platform($user['platform'])['connect'] === 'panel';
+        $isDisconnected = false;
+
+        try {
+            $repository = new ChannelRepository($this->database());
+            $channel = $this->postedChannel($repository, $user['platform'], $managedServer['id']);
+
+            if ($channel !== null && !$isServerChat) {
+                $isDisconnected = $repository->delete($channel->getId());
+            } elseif ($channel !== null && $isServerChat && $managedServer['id'] === $user['id']) {
+                (new ServerRepository($this->database()))->markRemoved($user['platform'], $managedServer['id']);
+                unset($_SESSION['managedServerId']);
+                $isDisconnected = true;
+            }
+        } catch (RuntimeException $exception) {
+            error_log('Panel could not disconnect a channel: ' . strtok($exception->getMessage(), "\n"));
+        }
+
+        $_SESSION['notice'] = $isDisconnected
+            ? ['text' => 'channels.disconnected', 'isError' => false]
+            : ['text' => 'channels.disconnect_error', 'isError' => true];
+
+        $this->redirect($isDisconnected && $isServerChat ? '/app/servers' : '/app/channels');
+    }
+
     public function saveRules(): void
     {
         [$user, $managedServer] = $this->requireForm();

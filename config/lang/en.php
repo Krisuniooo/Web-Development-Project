@@ -166,6 +166,13 @@ return [
     "channels.cancel" => "Cancel",
     "channels.changed" => "The channel is changed. Its language and rules moved to the new one.",
     "channels.change_error" => "The channel could not be changed. Refresh the page and try again.",
+    "channels.disconnect" => "Disconnect",
+    "channels.disconnect_confirm" => "Disconnect #%s? The bot will stop moderating it, and its language, rules and logs will be removed.",
+    "channels.disconnect_confirm@twitch" => "Disconnect %s? The bot will stop moderating this chat. Your settings stay for 30 days in case you reconnect, and you can also remove the bot in Twitch chat with /unmod.",
+    "channels.disconnect_submit" => "Disconnect channel",
+    "channels.disconnected" => "The channel is disconnected.",
+    "channels.disconnected@twitch" => "The channel is disconnected. You can connect it again here whenever you want.",
+    "channels.disconnect_error" => "The channel could not be disconnected. Refresh the page and try again.",
     "channels.discord_error" => "The channels could not be loaded from Discord. Refresh the page in a moment.",
     "channels.none_visible" => "The bot cannot see any other text channel. Give it access to a channel on Discord and refresh the page in half a minute.",
 
