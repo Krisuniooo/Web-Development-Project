@@ -246,15 +246,18 @@ final class ChannelController extends AbstractPanelController
         [$user, $managedServer] = $this->requireForm();
 
         $posted = is_array($_POST['rules'] ?? null) ? $_POST['rules'] : [];
+        $postedTimeout = filter_var($_POST['timeoutSeconds'] ?? null, FILTER_VALIDATE_INT);
+        $hasValidTimeout = !isset($_POST['timeoutSeconds'])
+            || (is_int($postedTimeout) && in_array($postedTimeout, self::TIMEOUT_DURATIONS, true));
         $savedChannelId = null;
 
         try {
             $repository = new ChannelRepository($this->database());
             $channel = $this->postedChannel($repository, $user['platform'], $managedServer['id']);
-            $rules = $channel === null ? null : $this->postedRules($channel->getId(), $posted);
+            $rules = $channel === null || !$hasValidTimeout ? null : $this->postedRules($channel->getId(), $posted);
 
             if ($rules !== null) {
-                $repository->saveRules($rules);
+                $repository->saveRules($rules, is_int($postedTimeout) ? $postedTimeout : null);
                 $savedChannelId = $channel->getId();
             }
         } catch (RuntimeException $exception) {

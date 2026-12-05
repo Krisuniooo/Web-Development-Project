@@ -19,8 +19,14 @@ use RuntimeException;
  */
 abstract class AbstractPanelController extends AppController
 {
-    // the actions the bot performs now; timeout and ban come later
-    protected const RULE_ACTIONS = [ChannelRule::ACTION_FLAG, ChannelRule::ACTION_DELETE];
+    // moderation actions the bot performs on Discord and Twitch (no automated permanent bans)
+    protected const RULE_ACTIONS = [
+        ChannelRule::ACTION_FLAG,
+        ChannelRule::ACTION_DELETE,
+        ChannelRule::ACTION_TIMEOUT,
+    ];
+    // timeout presets in seconds (1 min, 5 min, 10 min, 1 h, 24 h), matching channels.timeout_seconds CHECK
+    protected const TIMEOUT_DURATIONS = [60, 300, 600, 3600, 86400];
     // the longest message Discord allows without Nitro
     protected const TEST_MAX_LENGTH = 2000;
 

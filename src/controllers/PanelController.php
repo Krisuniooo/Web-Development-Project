@@ -26,11 +26,10 @@ use Throwable;
  */
 final class PanelController extends AbstractPanelController
 {
-    // asked for all at once, so turning on timeouts or bans later needs no new invite
+    // viewing channels, deleting messages and timing out authors (no permanent ban permission requested)
     private const DISCORD_BOT_PERMISSIONS = DiscordPermissions::VIEW_CHANNEL
         | DiscordPermissions::MANAGE_MESSAGES
-        | DiscordPermissions::MODERATE_MEMBERS
-        | DiscordPermissions::BAN_MEMBERS;
+        | DiscordPermissions::MODERATE_MEMBERS;
     // what the owner is told after connecting a channel, by what Twitch said about making the bot a moderator:
     // the text and whether it is a warning, since the channel is connected either way
     private const MODERATOR_NOTICES = [
@@ -521,9 +520,9 @@ final class PanelController extends AbstractPanelController
 
     /**
      * Each channel of the chosen server with its rule for every category, or null for the channels when the database
-     * does not answer; and the levels and actions to choose from.
+     * does not answer; and the levels, actions and timeout durations to choose from.
      *
-     * @return array{channels: list<array{channel: Channel, rules: array<string, ChannelRule>}>|null, levels: list<string>, actions: list<string>}
+     * @return array{channels: list<array{channel: Channel, rules: array<string, ChannelRule>}>|null, levels: list<string>, actions: list<string>, timeoutDurations: list<int>}
      */
     private function channelLimits(string $platform, string $serverId): array
     {
@@ -549,7 +548,12 @@ final class PanelController extends AbstractPanelController
             $channels = null;
         }
 
-        return ['channels' => $channels, 'levels' => $this->ruleLevels(), 'actions' => self::RULE_ACTIONS];
+        return [
+            'channels' => $channels,
+            'levels' => $this->ruleLevels(),
+            'actions' => self::RULE_ACTIONS,
+            'timeoutDurations' => self::TIMEOUT_DURATIONS,
+        ];
     }
 
     /** Whether the bot's account of the platform is authorized, so there is somebody to make a moderator. */

@@ -62,6 +62,20 @@
                             </div>
                         </div>
                     <?php endforeach; ?>
+                    <div class="limits-timeout">
+                        <div>
+                            <span class="limits-rule--name"><?= $t('limits.timeout') ?></span>
+                            <p class="limits-timeout--hint"><?= $t('limits.timeout_hint') ?></p>
+                        </div>
+                        <div class="limits-choices is-timeout" role="radiogroup" aria-label="<?= $t('limits.timeout') ?>">
+                            <?php foreach ($limits['timeoutDurations'] as $seconds): ?>
+                                <label class="limits-choice">
+                                    <input type="radio" name="timeoutSeconds" value="<?= (int) $seconds ?>"<?= $channel->getTimeoutSeconds() === $seconds ? ' checked' : '' ?> required />
+                                    <span><?= $t('timeout.' . $seconds) ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
                     <div class="limits-footer">
                         <p class="limits-hint"><?= $t('check.levels_hint') ?></p>
                         <?php // just saved: a tick replaces the text for a moment ?>

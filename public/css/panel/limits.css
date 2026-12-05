@@ -11,15 +11,16 @@
   display: none;
 }
 
-/* a narrow card: the name with the action on one row, the level under them */
+/* a narrow or medium card: the name above the level and action pills so 4 actions always have room */
 .limits-rule {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
-    "name action"
-    "level level";
+    "name"
+    "level"
+    "action";
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-1);
   padding-top: var(--space-2);
   border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
 }
@@ -75,12 +76,13 @@
   flex: 1;
   place-items: center;
   min-height: 2rem;
-  padding: 0.25rem 0.625rem;
+  padding: 0.25rem 0.5rem;
   border-radius: var(--radius-pill);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
   text-align: center;
   transition: background-color 0.2s, color 0.2s;
 }
@@ -97,6 +99,11 @@
   background: var(--color-surface-raised);
   color: var(--color-text);
 }
+/* timeout stands out visually from flag and delete */
+.limits-choice input[value="timeout"]:checked + span {
+  background: var(--color-danger);
+  color: var(--color-background);
+}
 .limits-choice input:focus-visible + span {
   outline: var(--focus-ring);
   outline-offset: 2px;
@@ -104,6 +111,23 @@
 
 /* with the rule off, its action does nothing, so it steps back */
 .limits-rule:has(.is-level input[value="off"]:checked) .is-action {
+  opacity: 0.45;
+}
+
+/* channel timeout duration: steps back unless at least one active rule uses timeout */
+.limits-timeout {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+  transition: opacity 0.2s;
+}
+.limits-timeout--hint {
+  margin: 0.125rem 0 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-xs);
+}
+.panel-card--body:not(:has(.limits-rule:not(:has(.is-level input[value="off"]:checked)) .is-action input[value="timeout"]:checked)) .limits-timeout {
   opacity: 0.45;
 }
 
@@ -123,14 +147,22 @@
   font-size: var(--font-size-sm);
 }
 
+@container (min-width: 38rem) {
+  .limits-timeout {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+  }
+}
+
 /* a wide card: the rules as a table, the name, the level and the action side by side under their column names */
-@container (min-width: 46rem) {
+@container (min-width: 48rem) {
   .limits-columns,
   .limits-rule {
     display: grid;
-    grid-template-columns: 7rem minmax(0, 1fr) 13rem;
+    grid-template-columns: 7rem minmax(0, 1fr) 16rem;
     grid-template-areas: "name level action";
-    gap: var(--space-3);
+    gap: var(--space-2);
   }
   .limits-columns {
     color: var(--color-muted);
@@ -139,24 +171,12 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
-  .limits-choice span {
-    font-size: var(--font-size-xs);
-  }
 }
 
-/* a narrow card, as on a phone: the name, the level and the action each on a row of their own,
-   so a long name never runs into the action */
+/* a narrow card, as on a phone: tighter pill padding and full-width save button */
 @container (max-width: 26rem) {
-  .limits-rule {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "name"
-      "level"
-      "action";
-  }
   .limits-choice span {
     padding: 0.25rem 0.375rem;
-    font-size: var(--font-size-xs);
   }
   .limits-footer .panel-button {
     width: 100%;

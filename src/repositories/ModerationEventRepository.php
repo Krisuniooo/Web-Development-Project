@@ -134,8 +134,8 @@ final class ModerationEventRepository
     }
 
     /**
-     * How many messages the bot successfully deleted or flagged on each UTC day of the last $days days (today included),
-     * oldest first, with zero for quiet days so a chart has no gaps.
+     * How many messages the bot successfully blocked (deleted or timed out) or flagged on each UTC day
+     * of the last $days days (today included), oldest first, with zero for quiet days so a chart has no gaps.
      *
      * @return list<array{day: string, deleted: int, flagged: int}>
      */
@@ -152,7 +152,7 @@ final class ModerationEventRepository
              ),
              counts AS (
                  SELECT CAST(moderation_events.created_at AT TIME ZONE 'UTC' AS DATE) AS day,
-                        count(*) FILTER (WHERE moderation_events.action = 'delete') AS deleted,
+                        count(*) FILTER (WHERE moderation_events.action IN ('delete', 'timeout')) AS deleted,
                         count(*) FILTER (WHERE moderation_events.action = 'flag') AS flagged
                  FROM moderation_events
                  JOIN channels ON channels.id = moderation_events.channel_id
@@ -160,7 +160,7 @@ final class ModerationEventRepository
                  CROSS JOIN bounds
                  WHERE servers.platform = :platform
                    AND servers.platform_server_id = :platform_server_id
-                   AND moderation_events.action IN ('delete', 'flag')
+                   AND moderation_events.action IN ('delete', 'timeout', 'flag')
                    AND moderation_events.failure IS NULL
                    AND moderation_events.created_at >= CAST(bounds.first_day AS TIMESTAMP) AT TIME ZONE 'UTC'
                  GROUP BY 1
