@@ -48,8 +48,8 @@ final class ModerationQueue
     }
 
     /**
-     * @param array{id: string, channelId: string, authorId: string, authorName: string, text: string} $message
-     * @param array{channelId: int, name: string, model: string, language: string, rules: array<string, array{level: string, action: string}>} $settings
+     * @param array{id: string, serverId: string, channelId: string, authorId: string, authorName: string, text: string} $message
+     * @param array{channelId: int, name: string, model: string, language: string, timeoutSeconds: int, rules: array<string, array{level: string, action: string}>} $settings
      *     of its channel, as ChannelRepository::moderationSettings() gives them
      */
     public function add(array $message, array $settings): void

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Moderation;
 
+use App\Config;
 use App\Database;
 use App\Log;
+use App\Model\Channel;
 use App\Model\ChannelRule;
 use App\Model\ModerationEvent;
 use App\Repository\ChannelRepository;
@@ -16,9 +18,9 @@ use Throwable;
 
 /**
  * Acts on a message that breaks a rule of its channel, the same on every platform: picks the rule with the strongest
- * action, deletes the message without waiting and saves the event once the action is done, or once it failed.
+ * action, runs that action without waiting (flag, delete or timeout) and saves the event once done or failed.
  * It also counts every message the model checked, so the panel can show that the bot works.
- * A platform says only how a message is deleted there.
+ * Each platform supplies the HTTP requests for deleting messages and timing out authors.
  */
 abstract class Moderator
 {
@@ -27,7 +29,6 @@ abstract class Moderator
         ChannelRule::ACTION_FLAG => 1,
         ChannelRule::ACTION_DELETE => 2,
         ChannelRule::ACTION_TIMEOUT => 3,
-        ChannelRule::ACTION_BAN => 4,
     ];
     // the longest reason of a failed action that is kept
     private const FAILURE_LENGTH = 200;
@@ -46,6 +47,34 @@ abstract class Moderator
     /** Throws with the platform's reason, such as a missing permission, when the deletion did not happen. */
     abstract protected function checkDeleted(CurlHandle $request, ?string $response): void;
 
+    /** Times out the author on the platform for $durationSeconds, ready to send; $reason must never include message text. */
+    abstract protected function timeoutRequest(string $serverId, string $userId, int $durationSeconds, string $reason): CurlHandle;
+
+    /** Throws with the platform's reason, such as a missing permission or higher role, when the timeout did not happen. */
+    abstract protected function checkTimedOut(CurlHandle $request, ?string $response): void;
+
+    /** Whether timing out on this platform already deletes the author's offending message (true on Twitch, false on Discord). */
+    protected function deletesMessageOnPunish(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Picks the winning category when a message breaks one or more rules: strongest action wins
+     * (timeout > delete > flag), tie-broken by the highest model score.
+     *
+     * @param array<string, array{level: string, action: string}> $rules
+     * @param array<string, float> $scores
+     * @param non-empty-list<string> $broken
+     */
+    public static function pickCategory(array $rules, array $scores, array $broken): string
+    {
+        usort($broken, fn(string $a, string $b): int => [self::STRENGTH[$rules[$b]['action']] ?? 0, $scores[$b] ?? 0.0]
+            <=> [self::STRENGTH[$rules[$a]['action']] ?? 0, $scores[$a] ?? 0.0]);
+
+        return $broken[0];
+    }
+
     /**
      * @param array $message from ModerationQueue, with the settings of its channel
      * @param array<string, float> $scores
@@ -54,32 +83,96 @@ abstract class Moderator
     public function act(array $message, array $scores, array $broken): void
     {
         $rules = $message['settings']['rules'];
-        // the strongest action first, and for the same action the rule the model is surest about
-        usort($broken, fn(string $a, string $b): int => [self::STRENGTH[$rules[$b]['action']], $scores[$b]]
-            <=> [self::STRENGTH[$rules[$a]['action']], $scores[$a]]);
-        $category = $broken[0];
+        $category = self::pickCategory($rules, $scores, $broken);
+        $action = $rules[$category]['action'];
 
-        if ($rules[$category]['action'] === ChannelRule::ACTION_FLAG) {
+        if ($action === ChannelRule::ACTION_FLAG) {
             Log::line(sprintf('Message %s flagged for %s', $message['id'], $category));
             $this->save($message, $category, ChannelRule::ACTION_FLAG, $scores[$category]);
             return;
         }
 
-        // timeout and ban come with their settings in the panel; until then they delete the message too
+        if ($action === ChannelRule::ACTION_DELETE) {
+            $this->sendAction(
+                $this->deleteRequest($message['channelId'], $message['id']),
+                $this->checkDeleted(...),
+                $message,
+                $category,
+                ChannelRule::ACTION_DELETE,
+                $scores[$category],
+                'deleted',
+                'not deleted',
+            );
+            return;
+        }
+
+        // on platforms like Discord, timing out does not remove the message itself, so delete the offending message too
+        if (!$this->deletesMessageOnPunish()) {
+            $this->deleteQuietly($message);
+        }
+
+        // audit log reason names the product and rule category only, never quoting chat text
+        $reason = (Config::load('app')['name'] ?? 'ChatWarden') . ': ' . $category;
+        $duration = (int) ($message['settings']['timeoutSeconds'] ?? Channel::DEFAULT_TIMEOUT_SECONDS);
+        $this->sendAction(
+            $this->timeoutRequest($message['serverId'], $message['authorId'], $duration, $reason),
+            $this->checkTimedOut(...),
+            $message,
+            $category,
+            ChannelRule::ACTION_TIMEOUT,
+            $scores[$category],
+            "timed out ({$duration}s)",
+            'not timed out',
+        );
+    }
+
+    /** Sends one moderation action asynchronously and logs + records the outcome (or platform refusal reason). */
+    private function sendAction(
+        CurlHandle $request,
+        callable $check,
+        array $message,
+        string $category,
+        string $action,
+        float $score,
+        string $doneLabel,
+        string $failedLabel,
+    ): void {
         $this->requests->send(
-            $this->deleteRequest($message['channelId'], $message['id']),
-            function (CurlHandle $request, ?string $response) use ($message, $category, $scores): void {
+            $request,
+            function (CurlHandle $done, ?string $response) use ($check, $message, $category, $action, $score, $doneLabel, $failedLabel): void {
                 try {
-                    $this->checkDeleted($request, $response);
+                    $check($done, $response);
                 } catch (Throwable $error) {
-                    Log::line(sprintf('Message %s not deleted: %s', $message['id'], $error->getMessage()));
-                    // saved too, with the platform's reason, so the panel shows that the message is still there and why
-                    $this->save($message, $category, ChannelRule::ACTION_DELETE, $scores[$category], $error->getMessage());
+                    Log::line(sprintf('Message %s %s: %s', $message['id'], $failedLabel, $error->getMessage()));
+                    // saved too, with the platform's reason, so the panel shows why the action failed
+                    $this->save($message, $category, $action, $score, $error->getMessage());
                     return;
                 }
 
-                Log::line(sprintf('Message %s deleted for %s', $message['id'], $category));
-                $this->save($message, $category, ChannelRule::ACTION_DELETE, $scores[$category]);
+                Log::line(sprintf('Message %s %s for %s', $message['id'], $doneLabel, $category));
+                $this->save($message, $category, $action, $score);
+            },
+        );
+    }
+
+    /** Best-effort deletion paired with timeout/ban on platforms where punishing the author leaves their message behind. */
+    private function deleteQuietly(array $message): void
+    {
+        try {
+            $request = $this->deleteRequest($message['channelId'], $message['id']);
+        } catch (Throwable $error) {
+            Log::line(sprintf('Message %s companion delete skipped: %s', $message['id'], $error->getMessage()));
+            return;
+        }
+
+        $this->requests->send(
+            $request,
+            function (CurlHandle $done, ?string $response) use ($message): void {
+                try {
+                    $this->checkDeleted($done, $response);
+                } catch (Throwable $error) {
+                    Log::line(sprintf('Message %s companion delete failed: %s', $message['id'], $error->getMessage()));
+                }
             },
         );
     }
