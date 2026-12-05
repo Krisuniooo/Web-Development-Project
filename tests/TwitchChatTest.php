@@ -18,6 +18,7 @@ final class TwitchChatTest extends TestCase
         $this->assertSame(
             [
                 'id' => 'msg-1',
+                'serverId' => self::CHANNEL_ID,
                 'channelId' => self::CHANNEL_ID,
                 'authorId' => self::AUTHOR_ID,
                 'authorName' => 'Viewer',

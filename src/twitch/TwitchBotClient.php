@@ -25,6 +25,9 @@ final class TwitchBotClient
     private const ACCEPTED = 202;
     private const NO_CONTENT = 204;
     private const NOT_FOUND = 404;
+    // Twitch allows timeouts from 1 second up to 14 days (1,209,600 seconds) and reasons up to 500 characters
+    public const MAX_TIMEOUT_SECONDS = 1209600;
+    private const MAX_REASON_LENGTH = 500;
 
     public function __construct(private string $clientId, private string $apiUrl, private BotToken $token)
     {
@@ -161,6 +164,52 @@ final class TwitchBotClient
     public function checkDeleted(CurlHandle $request, ?string $response): void
     {
         $this->checkResponse($request, $response, self::NO_CONTENT);
+    }
+
+    /**
+     * Times out a chatter in $broadcasterId for $durationSeconds (clamped to Twitch's 1 s..14 d limit), ready to send.
+     * Twitch automatically clears the chatter's recent messages on timeout. $reason must never include message content.
+     */
+    public function timeoutUserRequest(string $broadcasterId, string $userId, int $durationSeconds, string $reason): CurlHandle
+    {
+        if (!TwitchClient::isId($broadcasterId) || !TwitchClient::isId($userId)) {
+            throw new RuntimeException('Not a Twitch channel or user id');
+        }
+
+        $request = $this->prepare('/moderation/bans?' . http_build_query([
+            'broadcaster_id' => $broadcasterId,
+            'moderator_id' => $this->token->userId(),
+        ]));
+        curl_setopt_array($request, [
+            CURLOPT_POST => true,
+            CURLOPT_HTTPHEADER => [...$this->headers(), 'Content-Type: application/json'],
+            CURLOPT_POSTFIELDS => json_encode(self::timeoutPayload($userId, $durationSeconds, $reason), JSON_THROW_ON_ERROR),
+        ]);
+
+        return $request;
+    }
+
+    /** Throws with Twitch's reason (e.g. missing moderator:manage:banned_users scope or target is a moderator) when the timeout failed. */
+    public function checkTimedOut(CurlHandle $request, ?string $response): void
+    {
+        $this->checkResponse($request, $response, self::OK);
+    }
+
+    /**
+     * Builds the JSON payload for Twitch's POST /moderation/bans endpoint for a temporary timeout:
+     * always includes duration (clamped to 1..MAX_TIMEOUT_SECONDS) so a permanent ban is never sent.
+     *
+     * @return array{data: array{user_id: string, duration: int, reason: string}}
+     */
+    public static function timeoutPayload(string $userId, int $durationSeconds, string $reason): array
+    {
+        return [
+            'data' => [
+                'user_id' => $userId,
+                'duration' => max(1, min(self::MAX_TIMEOUT_SECONDS, $durationSeconds)),
+                'reason' => mb_substr($reason, 0, self::MAX_REASON_LENGTH),
+            ],
+        ];
     }
 
     private function checkResponse(CurlHandle $request, ?string $response, int $expectedStatus): void

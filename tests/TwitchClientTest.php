@@ -64,8 +64,8 @@ final class TwitchClientTest extends TestCase
         parse_str(parse_url($url, PHP_URL_QUERY), $query);
 
         $this->assertSame('abc123', $query['state']);
-        // to read the chats, to delete messages in them and to know where it is a moderator, and nothing else
-        $this->assertSame('user:read:chat moderator:manage:chat_messages user:read:moderated_channels', $query['scope']);
+        // to read chats, delete messages, time out authors and know where it is a moderator, and nothing else
+        $this->assertSame('user:read:chat moderator:manage:chat_messages moderator:manage:banned_users user:read:moderated_channels', $query['scope']);
         // so Twitch shows the consent again, where another account can be chosen
         $this->assertSame('true', $query['force_verify']);
         $this->assertSame(false, str_contains($url, 'the-secret'));

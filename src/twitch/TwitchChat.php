@@ -16,7 +16,7 @@ final class TwitchChat
      * its own, one without text, one from the owner or a moderator, and one from the chat of another channel.
      *
      * @param array $event the "event" of a channel.chat.message notification
-     * @return array{id: string, channelId: string, authorId: string, authorName: string, text: string}|null
+     * @return array{id: string, serverId: string, channelId: string, authorId: string, authorName: string, text: string}|null
      */
     public static function messageFromEvent(array $event, string $botUserId): ?array
     {
@@ -56,6 +56,7 @@ final class TwitchChat
 
         return [
             'id' => $messageId,
+            'serverId' => $channelId,
             'channelId' => $channelId,
             'authorId' => $authorId,
             'authorName' => is_string($authorName) && $authorName !== '' ? $authorName : $authorId,
