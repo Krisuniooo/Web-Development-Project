@@ -39,6 +39,7 @@ final class ChannelRepository
             $row['model'],
             $row['language'],
             $row['status'],
+            (int) ($row['timeout_seconds'] ?? Channel::DEFAULT_TIMEOUT_SECONDS),
         ), $statement->fetchAll(PDO::FETCH_ASSOC));
     }
 
@@ -118,11 +119,12 @@ final class ChannelRepository
     }
 
     /**
-     * Saves the given rules together or not at all, adding the ones a channel does not have yet.
+     * Saves the given rules (and optional timeout duration for the channel) together or not at all,
+     * adding the rules a channel does not have yet.
      *
      * @param list<ChannelRule> $rules
      */
-    public function saveRules(array $rules): void
+    public function saveRules(array $rules, ?int $timeoutSeconds = null): void
     {
         $this->pdo->beginTransaction();
 
@@ -138,6 +140,14 @@ final class ChannelRepository
                     'category' => $rule->getCategory(),
                     'level' => $rule->getLevel(),
                     'action' => $rule->getAction(),
+                ]);
+            }
+
+            if ($timeoutSeconds !== null && $rules !== []) {
+                $timeout = $this->pdo->prepare('UPDATE channels SET timeout_seconds = :timeout_seconds WHERE id = :id');
+                $timeout->execute([
+                    'timeout_seconds' => $timeoutSeconds,
+                    'id' => $rules[0]->getChannelId(),
                 ]);
             }
 
@@ -180,13 +190,13 @@ final class ChannelRepository
      * What the bot needs to check a message from this channel and act on it, or null when it does not moderate it:
      * the server was removed, the channel is not saved for this server, or it is paused.
      *
-     * @return array{channelId: int, name: string, model: string, language: string, rules: array<string, array{level: string, action: string}>}|null
+     * @return array{channelId: int, name: string, model: string, language: string, timeoutSeconds: int, rules: array<string, array{level: string, action: string}>}|null
      *     rules by category
      */
     public function moderationSettings(string $platform, string $platformServerId, string $platformChannelId): ?array
     {
         $statement = $this->pdo->prepare(
-            "SELECT channels.id, channels.name, channels.model, channels.language,
+            "SELECT channels.id, channels.name, channels.model, channels.language, channels.timeout_seconds,
                     channel_rules.category, channel_rules.level, channel_rules.action
              FROM channels JOIN servers ON servers.id = channels.server_id
              LEFT JOIN channel_rules ON channel_rules.channel_id = channels.id
@@ -220,6 +230,7 @@ final class ChannelRepository
             'name' => $rows[0]['name'],
             'model' => $rows[0]['model'],
             'language' => $rows[0]['language'],
+            'timeoutSeconds' => (int) ($rows[0]['timeout_seconds'] ?? Channel::DEFAULT_TIMEOUT_SECONDS),
             'rules' => $rules,
         ];
     }
