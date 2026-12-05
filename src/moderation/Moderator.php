@@ -76,15 +76,41 @@ abstract class Moderator
     }
 
     /**
+     * Escalates a "delete" action to "timeout" once the author reaches $escalationAfter offences
+     * (including the current message) within the channel's rolling window. Observe-only "flag" stays "flag",
+     * "timeout" stays "timeout", and $escalationAfter <= 0 disables escalation.
+     */
+    public static function resolveAction(string $baseAction, int $priorOffences, int $escalationAfter): string
+    {
+        if ($baseAction !== ChannelRule::ACTION_DELETE || $escalationAfter <= 0) {
+            return $baseAction;
+        }
+
+        return max(0, $priorOffences) + 1 >= $escalationAfter ? ChannelRule::ACTION_TIMEOUT : $baseAction;
+    }
+
+    /**
      * @param array $message from ModerationQueue, with the settings of its channel
      * @param array<string, float> $scores
      * @param list<string> $broken the categories whose rule the message breaks
      */
     public function act(array $message, array $scores, array $broken): void
     {
-        $rules = $message['settings']['rules'];
+        $settings = $message['settings'];
+        $rules = $settings['rules'];
         $category = self::pickCategory($rules, $scores, $broken);
-        $action = $rules[$category]['action'];
+        $baseAction = $rules[$category]['action'];
+        $escalationAfter = (int) ($settings['escalationAfter'] ?? Channel::DEFAULT_ESCALATION_AFTER);
+        $escalationWindow = (int) ($settings['escalationWindowMinutes'] ?? Channel::DEFAULT_ESCALATION_WINDOW_MINUTES);
+        $priorOffences = 0;
+
+        // only query recent offences when escalation can actually upgrade this action (delete -> timeout)
+        if ($baseAction === ChannelRule::ACTION_DELETE && $escalationAfter > 0) {
+            $priorOffences = $this->recentOffences($settings['channelId'], $message['authorId'], $escalationWindow);
+        }
+
+        $action = self::resolveAction($baseAction, $priorOffences, $escalationAfter);
+        $isEscalated = $action !== $baseAction;
 
         if ($action === ChannelRule::ACTION_FLAG) {
             Log::line(sprintf('Message %s flagged for %s', $message['id'], $category));
@@ -112,8 +138,12 @@ abstract class Moderator
         }
 
         // audit log reason names the product and rule category only, never quoting chat text
-        $reason = (Config::load('app')['name'] ?? 'ChatWarden') . ': ' . $category;
-        $duration = (int) ($message['settings']['timeoutSeconds'] ?? Channel::DEFAULT_TIMEOUT_SECONDS);
+        $appName = Config::load('app')['name'] ?? 'ChatWarden';
+        $reason = $isEscalated ? "$appName: $category (repeat offence)" : "$appName: $category";
+        $duration = (int) ($settings['timeoutSeconds'] ?? Channel::DEFAULT_TIMEOUT_SECONDS);
+        $doneLabel = $isEscalated
+            ? sprintf('timed out (%ds, escalated on offence #%d)', $duration, $priorOffences + 1)
+            : "timed out ({$duration}s)";
         $this->sendAction(
             $this->timeoutRequest($message['serverId'], $message['authorId'], $duration, $reason),
             $this->checkTimedOut(...),
@@ -121,9 +151,21 @@ abstract class Moderator
             $category,
             ChannelRule::ACTION_TIMEOUT,
             $scores[$category],
-            "timed out ({$duration}s)",
+            $doneLabel,
             'not timed out',
         );
+    }
+
+    /** Recent enforced offences for one author on this channel; falls back to 0 on DB error so moderation still acts. */
+    private function recentOffences(int $channelId, string $authorId, int $windowMinutes): int
+    {
+        try {
+            return (new ModerationEventRepository($this->pdo()))->countRecentByAuthor($channelId, $authorId, $windowMinutes);
+        } catch (Throwable $error) {
+            $this->pdo = null;
+            Log::line(sprintf('Could not count recent offences for author %s: %s', $authorId, strtok($error->getMessage(), "\n")));
+            return 0;
+        }
     }
 
     /** Sends one moderation action asynchronously and logs + records the outcome (or platform refusal reason). */

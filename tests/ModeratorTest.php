@@ -42,6 +42,31 @@ final class ModeratorTest extends TestCase
         $this->assertSame('harassment', Moderator::pickCategory($rules, $scores, ['profanity', 'racism', 'harassment']));
     }
 
+    public function testDeleteEscalatesToTimeoutOnceOffenceThresholdIsReached(): void
+    {
+        // threshold 3: 1st (0 prior) and 2nd (1 prior) stay delete; 3rd (2 prior) and beyond escalate to timeout
+        $this->assertSame(ChannelRule::ACTION_DELETE, Moderator::resolveAction(ChannelRule::ACTION_DELETE, 0, 3));
+        $this->assertSame(ChannelRule::ACTION_DELETE, Moderator::resolveAction(ChannelRule::ACTION_DELETE, 1, 3));
+        $this->assertSame(ChannelRule::ACTION_TIMEOUT, Moderator::resolveAction(ChannelRule::ACTION_DELETE, 2, 3));
+        $this->assertSame(ChannelRule::ACTION_TIMEOUT, Moderator::resolveAction(ChannelRule::ACTION_DELETE, 5, 3));
+        // threshold 2: 2nd offence (1 prior) escalates
+        $this->assertSame(ChannelRule::ACTION_DELETE, Moderator::resolveAction(ChannelRule::ACTION_DELETE, 0, 2));
+        $this->assertSame(ChannelRule::ACTION_TIMEOUT, Moderator::resolveAction(ChannelRule::ACTION_DELETE, 1, 2));
+    }
+
+    public function testDisabledEscalationAndNonDeleteActionsAreNeverEscalated(): void
+    {
+        // escalation off (0 or negative) never upgrades delete
+        $this->assertSame(ChannelRule::ACTION_DELETE, Moderator::resolveAction(ChannelRule::ACTION_DELETE, 10, 0));
+        $this->assertSame(ChannelRule::ACTION_DELETE, Moderator::resolveAction(ChannelRule::ACTION_DELETE, 10, -1));
+        // observe-only flag never escalates to punishment
+        $this->assertSame(ChannelRule::ACTION_FLAG, Moderator::resolveAction(ChannelRule::ACTION_FLAG, 10, 2));
+        // timeout is already the strongest action
+        $this->assertSame(ChannelRule::ACTION_TIMEOUT, Moderator::resolveAction(ChannelRule::ACTION_TIMEOUT, 0, 3));
+        // negative prior count is treated safely as 0
+        $this->assertSame(ChannelRule::ACTION_DELETE, Moderator::resolveAction(ChannelRule::ACTION_DELETE, -5, 2));
+    }
+
     public function testDiscordTimeoutTimestampUsesUtcAndClampsToAllowedRange(): void
     {
         $now = 1_700_000_000; // 2023-11-14T22:13:20Z
