@@ -53,6 +53,20 @@ final class Migrator
     }
 
     /**
+     * Read-only list of migrations not yet recorded in schema_migrations, for health checks such as bin/doctor.php.
+     *
+     * @return list<string>
+     */
+    public function pendingMigrations(): array
+    {
+        $applied = $this->hasTable('schema_migrations')
+            ? $this->pdo->query('SELECT name FROM schema_migrations')->fetchAll(PDO::FETCH_COLUMN)
+            : [];
+
+        return self::pending($this->files(), $applied);
+    }
+
+    /**
      * The files not applied yet, in order. A database with a migration that has no file here is newer than the code,
      * or a file was renamed, so it stops instead of guessing.
      *

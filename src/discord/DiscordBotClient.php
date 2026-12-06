@@ -36,6 +36,24 @@ final class DiscordBotClient
     }
 
     /**
+     * Verifies the bot token against Discord's /users/@me endpoint and returns the bot's identity.
+     *
+     * @return array{id: string, username: string}
+     */
+    public function fetchBotUser(): array
+    {
+        $user = $this->request('/users/@me');
+        $id = $user['id'] ?? null;
+        $username = $user['username'] ?? null;
+
+        if (!is_string($id) || !is_string($username) || $id === '' || $username === '') {
+            throw new RuntimeException('Discord answered /users/@me without bot id or username');
+        }
+
+        return ['id' => $id, 'username' => $username];
+    }
+
+    /**
      * The server's text channels the bot can see, in the order of Discord's sidebar.
      *
      * @return list<array{id: string, name: string}>

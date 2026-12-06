@@ -1,0 +1,322 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+use App\Discord\DiscordClient;
+use RuntimeException;
+
+/**
+ * Pure configuration validator for bin/doctor.php: checks required .env variables and catches common setup mistakes
+ * (such as trailing slashes on APP_URL, weak/invalid APP_KEY, mismatched POSTGRES_* vs DB_*, or Discord's Public Key
+ * pasted into DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET). Never includes secret values in reported messages.
+ */
+final class SettingsCheck
+{
+    public const STATUS_OK = 'ok';
+    public const STATUS_WARN = 'warn';
+    public const STATUS_FAIL = 'fail';
+
+    // 64 hex chars: the exact format of Discord's "Public Key" field often confused with Client Secret / Client ID
+    private const HEX_64_PATTERN = '/^[0-9a-fA-F]{64}$/';
+    // Twitch logins are 4-25 letters, digits, or underscores
+    private const TWITCH_LOGIN_PATTERN = '/^[a-zA-Z0-9_]{4,25}$/';
+
+    /**
+     * Evaluates all environment settings and returns a list of check items.
+     *
+     * @param array<string, string|false> $env
+     * @return list<array{status: string, name: string, message: string}>
+     */
+    public static function check(array $env): array
+    {
+        $results = [];
+        self::checkDatabase($env, $results);
+        self::checkAppUrl($env, $results);
+        self::checkAppKey($env, $results);
+        self::checkDiscord($env, $results);
+        self::checkTwitch($env, $results);
+
+        return $results;
+    }
+
+    /**
+     * Reads the relevant environment variables from the current process into an array for check().
+     *
+     * @return array<string, string|false>
+     */
+    public static function readEnvironment(): array
+    {
+        $keys = [
+            'POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD',
+            'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USERNAME', 'DB_PASSWORD',
+            'APP_URL', 'APP_KEY',
+            'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_BOT_TOKEN',
+            'TWITCH_CLIENT_ID', 'TWITCH_CLIENT_SECRET', 'TWITCH_BOT_LOGIN',
+        ];
+        $env = [];
+
+        foreach ($keys as $key) {
+            $env[$key] = getenv($key);
+        }
+
+        return $env;
+    }
+
+    /** @param list<array{status: string, name: string, message: string}> $results */
+    private static function checkDatabase(array $env, array &$results): void
+    {
+        $required = ['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USERNAME', 'DB_PASSWORD'];
+        $missing = [];
+
+        foreach ($required as $key) {
+            if (self::value($env, $key) === '') {
+                $missing[] = $key;
+            }
+        }
+
+        if ($missing !== []) {
+            $results[] = self::item(self::STATUS_FAIL, 'Database env', 'Missing required variable(s): ' . implode(', ', $missing));
+            return;
+        }
+
+        $port = filter_var(self::value($env, 'DB_PORT'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+
+        if (!is_int($port)) {
+            $results[] = self::item(self::STATUS_FAIL, 'Database env', 'DB_PORT must be an integer between 1 and 65535');
+            return;
+        }
+
+        // catch POSTGRES_* vs DB_* drift in Docker Compose setups
+        $pairs = [
+            ['POSTGRES_DB', 'DB_NAME'],
+            ['POSTGRES_USER', 'DB_USERNAME'],
+            ['POSTGRES_PASSWORD', 'DB_PASSWORD'],
+        ];
+        $mismatches = [];
+
+        foreach ($pairs as [$pgKey, $dbKey]) {
+            $pgValue = self::value($env, $pgKey);
+
+            if ($pgValue !== '' && $pgValue !== self::value($env, $dbKey)) {
+                $mismatches[] = "$pgKey != $dbKey";
+            }
+        }
+
+        if ($mismatches !== []) {
+            $results[] = self::item(self::STATUS_FAIL, 'Database env', 'Postgres and PHP settings do not match: ' . implode(', ', $mismatches));
+            return;
+        }
+
+        if (self::value($env, 'DB_PASSWORD') === 'change-me') {
+            $results[] = self::item(self::STATUS_WARN, 'Database env', 'DB_PASSWORD is still the example placeholder; change it before deploying');
+            return;
+        }
+
+        $results[] = self::item(self::STATUS_OK, 'Database env', sprintf('Configured (%s:%d/%s)', self::value($env, 'DB_HOST'), $port, self::value($env, 'DB_NAME')));
+    }
+
+    /** @param list<array{status: string, name: string, message: string}> $results */
+    private static function checkAppUrl(array $env, array &$results): void
+    {
+        $url = self::value($env, 'APP_URL');
+
+        if ($url === '') {
+            $results[] = self::item(self::STATUS_FAIL, 'APP_URL', 'APP_URL is empty (e.g. http://localhost:8080 or https://example.com)');
+            return;
+        }
+
+        if (str_ends_with($url, '/')) {
+            $results[] = self::item(self::STATUS_FAIL, 'APP_URL', 'APP_URL must not end with a trailing slash (breaks OAuth callback URLs)');
+            return;
+        }
+
+        $parts = parse_url($url);
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+
+        if (!is_array($parts) || !in_array($scheme, ['http', 'https'], true) || $host === '' || isset($parts['query']) || isset($parts['fragment'])) {
+            $results[] = self::item(self::STATUS_FAIL, 'APP_URL', 'APP_URL must be a valid http:// or https:// base URL without query or fragment');
+            return;
+        }
+
+        $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+
+        if ($scheme === 'http' && !$isLocal) {
+            $results[] = self::item(self::STATUS_WARN, 'APP_URL', 'APP_URL uses plain http:// on a non-local host; use https:// in production so session cookies are Secure');
+            return;
+        }
+
+        $results[] = self::item(self::STATUS_OK, 'APP_URL', $url);
+    }
+
+    /** @param list<array{status: string, name: string, message: string}> $results */
+    private static function checkAppKey(array $env, array &$results): void
+    {
+        $appKey = self::value($env, 'APP_KEY');
+        $twitchEnabled = self::value($env, 'TWITCH_CLIENT_ID') !== '' || self::value($env, 'TWITCH_CLIENT_SECRET') !== '';
+
+        if ($appKey === '') {
+            $results[] = self::item(
+                $twitchEnabled ? self::STATUS_FAIL : self::STATUS_WARN,
+                'APP_KEY',
+                'APP_KEY is empty (generate with: openssl rand -base64 32' . ($twitchEnabled ? '; required for Twitch bot tokens)' : ')'),
+            );
+            return;
+        }
+
+        try {
+            new Secrets($appKey);
+        } catch (RuntimeException $error) {
+            $results[] = self::item(self::STATUS_FAIL, 'APP_KEY', $error->getMessage());
+            return;
+        }
+
+        $results[] = self::item(self::STATUS_OK, 'APP_KEY', 'Valid base64 key (>= 32 bytes)');
+    }
+
+    /** @param list<array{status: string, name: string, message: string}> $results */
+    private static function checkDiscord(array $env, array &$results): void
+    {
+        $clientId = self::value($env, 'DISCORD_CLIENT_ID');
+        $clientSecret = self::value($env, 'DISCORD_CLIENT_SECRET');
+        $botToken = self::value($env, 'DISCORD_BOT_TOKEN');
+
+        if ($clientId === '' && $clientSecret === '') {
+            $results[] = self::item(self::STATUS_WARN, 'Discord OAuth', 'DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET are empty (Discord login is off)');
+        } elseif ($clientId === '' || $clientSecret === '') {
+            $missing = $clientId === '' ? 'DISCORD_CLIENT_ID' : 'DISCORD_CLIENT_SECRET';
+            $results[] = self::item(self::STATUS_FAIL, 'Discord OAuth', "$missing is empty while the other Discord OAuth variable is set");
+        } else {
+            $oauthErrors = [];
+
+            if (preg_match(self::HEX_64_PATTERN, $clientId) === 1) {
+                $oauthErrors[] = 'DISCORD_CLIENT_ID looks like Discord\'s Public Key (64 hex chars), not the numeric Application ID';
+            } elseif (self::looksLikeDiscordBotToken($clientId)) {
+                $oauthErrors[] = 'DISCORD_CLIENT_ID looks like a Bot Token; move it to DISCORD_BOT_TOKEN';
+            } elseif (!DiscordClient::isId($clientId)) {
+                $oauthErrors[] = 'DISCORD_CLIENT_ID must be a numeric Discord snowflake (17-20 digits)';
+            }
+
+            if (preg_match(self::HEX_64_PATTERN, $clientSecret) === 1) {
+                $oauthErrors[] = 'DISCORD_CLIENT_SECRET looks like Discord\'s Public Key (64 hex chars), not the OAuth2 Client Secret';
+            } elseif (self::looksLikeDiscordBotToken($clientSecret)) {
+                $oauthErrors[] = 'DISCORD_CLIENT_SECRET looks like a Bot Token, not the OAuth2 Client Secret';
+            } elseif ($clientSecret === $clientId) {
+                $oauthErrors[] = 'DISCORD_CLIENT_SECRET is identical to DISCORD_CLIENT_ID';
+            } elseif (preg_match('/\s/', $clientSecret) === 1) {
+                $oauthErrors[] = 'DISCORD_CLIENT_SECRET contains whitespace';
+            }
+
+            $results[] = $oauthErrors === []
+                ? self::item(self::STATUS_OK, 'Discord OAuth', 'Client ID and secret look valid')
+                : self::item(self::STATUS_FAIL, 'Discord OAuth', implode('; ', $oauthErrors));
+        }
+
+        if ($botToken === '') {
+            $results[] = self::item(self::STATUS_WARN, 'Discord Bot', 'DISCORD_BOT_TOKEN is empty (Discord bot and panel channel checks will stay off)');
+            return;
+        }
+
+        if (preg_match(self::HEX_64_PATTERN, $botToken) === 1) {
+            $results[] = self::item(self::STATUS_FAIL, 'Discord Bot', 'DISCORD_BOT_TOKEN looks like Discord\'s Public Key (64 hex chars), not a Bot Token');
+            return;
+        }
+
+        if ($botToken === $clientId || ($clientSecret !== '' && $botToken === $clientSecret)) {
+            $results[] = self::item(self::STATUS_FAIL, 'Discord Bot', 'DISCORD_BOT_TOKEN matches DISCORD_CLIENT_ID or DISCORD_CLIENT_SECRET (copy Bot > Reset Token instead)');
+            return;
+        }
+
+        if (preg_match('/\s/', $botToken) === 1) {
+            $results[] = self::item(self::STATUS_FAIL, 'Discord Bot', 'DISCORD_BOT_TOKEN contains whitespace');
+            return;
+        }
+
+        if (!self::looksLikeDiscordBotToken($botToken)) {
+            $results[] = self::item(self::STATUS_WARN, 'Discord Bot', 'DISCORD_BOT_TOKEN does not match the usual 3-part Discord token shape (xxx.yyy.zzz)');
+            return;
+        }
+
+        $tokenAppId = self::discordTokenAppId($botToken);
+
+        if ($tokenAppId !== null && DiscordClient::isId($clientId) && $tokenAppId !== $clientId) {
+            $results[] = self::item(self::STATUS_WARN, 'Discord Bot', 'DISCORD_BOT_TOKEN appears to belong to a different Discord application than DISCORD_CLIENT_ID');
+            return;
+        }
+
+        $results[] = self::item(self::STATUS_OK, 'Discord Bot', 'Bot token format looks valid');
+    }
+
+    /** @param list<array{status: string, name: string, message: string}> $results */
+    private static function checkTwitch(array $env, array &$results): void
+    {
+        $clientId = self::value($env, 'TWITCH_CLIENT_ID');
+        $clientSecret = self::value($env, 'TWITCH_CLIENT_SECRET');
+        $botLogin = self::value($env, 'TWITCH_BOT_LOGIN');
+
+        if ($clientId === '' && $clientSecret === '' && $botLogin === '') {
+            $results[] = self::item(self::STATUS_OK, 'Twitch', 'Disabled (optional)');
+            return;
+        }
+
+        if ($clientId === '' || $clientSecret === '') {
+            $missing = $clientId === '' ? 'TWITCH_CLIENT_ID' : 'TWITCH_CLIENT_SECRET';
+            $results[] = self::item(self::STATUS_FAIL, 'Twitch OAuth', "$missing is empty while other Twitch settings are set");
+        } elseif ($clientId === $clientSecret) {
+            $results[] = self::item(self::STATUS_FAIL, 'Twitch OAuth', 'TWITCH_CLIENT_SECRET is identical to TWITCH_CLIENT_ID');
+        } elseif (preg_match('/\s/', $clientId . $clientSecret) === 1) {
+            $results[] = self::item(self::STATUS_FAIL, 'Twitch OAuth', 'TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET contains whitespace');
+        } else {
+            $results[] = self::item(self::STATUS_OK, 'Twitch OAuth', 'Client ID and secret look valid');
+        }
+
+        if ($botLogin === '') {
+            $results[] = self::item(self::STATUS_WARN, 'Twitch Bot', 'TWITCH_BOT_LOGIN is empty (/auth/twitch/bot cannot authorize a bot account until set)');
+        } elseif (preg_match(self::TWITCH_LOGIN_PATTERN, $botLogin) !== 1) {
+            $results[] = self::item(self::STATUS_FAIL, 'Twitch Bot', 'TWITCH_BOT_LOGIN must be a plain username (4-25 letters, digits or underscores), not a URL or @mention');
+        } else {
+            $results[] = self::item(self::STATUS_OK, 'Twitch Bot', 'Bot login format looks valid');
+        }
+    }
+
+    private static function looksLikeDiscordBotToken(string $token): bool
+    {
+        $parts = explode('.', $token);
+
+        return count($parts) === 3
+            && $parts[0] !== '' && $parts[1] !== '' && $parts[2] !== ''
+            && preg_match('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/', $token) === 1;
+    }
+
+    /** Extracts the Discord application/bot snowflake encoded in the first segment of a standard Discord bot token. */
+    private static function discordTokenAppId(string $token): ?string
+    {
+        $first = explode('.', $token, 2)[0];
+        $padded = strtr($first, '-_', '+/');
+        $remainder = strlen($padded) % 4;
+
+        if ($remainder !== 0) {
+            $padded .= str_repeat('=', 4 - $remainder);
+        }
+
+        $decoded = base64_decode($padded, true);
+
+        return is_string($decoded) && DiscordClient::isId($decoded) ? $decoded : null;
+    }
+
+    /** @param array<string, string|false> $env */
+    private static function value(array $env, string $key): string
+    {
+        $raw = $env[$key] ?? '';
+
+        return is_string($raw) ? trim($raw) : '';
+    }
+
+    /** @return array{status: string, name: string, message: string} */
+    private static function item(string $status, string $name, string $message): array
+    {
+        return ['status' => $status, 'name' => $name, 'message' => $message];
+    }
+}
