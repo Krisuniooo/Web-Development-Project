@@ -22,6 +22,7 @@
 /* one setting: what it is above, the choice under it; side by side when the card is wide */
 .channels-setting {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
 }
 .channels-setting--divided {
@@ -43,12 +44,18 @@
 .channels-setting--control {
   display: flex;
   gap: var(--space-1);
+  min-width: 0;
 }
 .channels-setting--control .channels-setting--select {
   flex: 1;
 }
+.channels-setting--control .panel-button {
+  flex-shrink: 0;
+}
 
 .channels-setting--select {
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   height: var(--control-size);
   padding: 0 var(--space-2);

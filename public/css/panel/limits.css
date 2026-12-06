@@ -120,6 +120,7 @@
 /* channel-wide settings below the rules: repeat-offender escalation, counting window and timeout duration */
 .limits-setting {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   padding-top: var(--space-2);
   border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);

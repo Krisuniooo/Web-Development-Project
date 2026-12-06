@@ -72,6 +72,7 @@
 
 .message-check--form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
 }
 
@@ -83,6 +84,8 @@
 
 .message-check--text,
 .message-check--language {
+  min-width: 0;
+  max-width: 100%;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border);
   border-radius: calc(var(--radius) / 2);
