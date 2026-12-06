@@ -6,6 +6,7 @@ $appName = (require dirname(__DIR__) . '/app.php')['name'];
 
 return [
     "app.name" => $appName,
+    "meta.description" => "$appName moderuje czaty na Discordzie i Twitchu za pomocą lokalnych modeli AI — oznaczanie, usuwanie i czasowe wyciszanie z pełną przejrzystością.",
     "language.label" => "Język",
 
     "nav.overview" => "Przegląd",
@@ -28,8 +29,14 @@ return [
     "theme.to_dark" => "Włącz ciemny motyw",
     "panel.back_home" => "Strona główna",
     "footer.note" => "Decyzje podejmują modele i mogą się mylić.",
+    "footer.help" => "Pomoc",
     "footer.privacy" => "Prywatność",
     "footer.terms" => "Regulamin",
+    "help.title" => "Pomoc i konfiguracja",
+    "help.lead" => "Jak podłączyć Discorda lub Twitcha, ustawić limity moderacji i rozwiązać najczęstsze problemy.",
+    "help.description" => "Poradnik konfiguracji i rozwiązywania problemów z $appName na Discordzie i Twitchu.",
+    "legal.privacy_description" => "Jakie dane $appName zbiera na Discordzie i Twitchu, jak długo je przechowuje i jakie masz prawa.",
+    "legal.terms_description" => "Regulamin korzystania z botów moderacyjnych i panelu $appName.",
     "account.logout" => "Wyloguj",
     "account.managing" => "zarządzasz:",
     "servers.title" => "Twoje serwery",

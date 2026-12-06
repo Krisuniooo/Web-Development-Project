@@ -44,16 +44,38 @@ final class DefaultController extends AppController
 
     public function privacy(): void
     {
-        $this->renderLegal('privacy', 'legal.privacy');
+        $this->renderLegal('privacy', 'legal.privacy', 'legal.privacy_description');
     }
 
     public function terms(): void
     {
-        $this->renderLegal('terms', 'legal.terms');
+        $this->renderLegal('terms', 'legal.terms', 'legal.terms_description');
+    }
+
+    public function help(): void
+    {
+        $help = Config::load('help');
+        $appName = Config::load('app')['name'];
+        $fill = static fn(string $text): string => str_replace('{app}', $appName, $text);
+
+        $sections = array_map(static fn(array $section): array => [
+            'heading' => $fill($section['heading']),
+            'blocks' => array_map(
+                static fn(string|array $block): string|array => is_array($block) ? array_map($fill, $block) : $fill($block),
+                $section['blocks'],
+            ),
+        ], $help[$this->lang()->code()]);
+
+        $this->render('help', [
+            'pageTitle' => $this->lang()->text('help.title'),
+            'pageDescription' => $this->lang()->text('help.description'),
+            'sections' => $sections,
+            'platforms' => Config::load('platforms'),
+        ]);
     }
 
     /** A legal page from config/legal/, in the page's language, with the name, operator and contact filled in. */
-    private function renderLegal(string $document, string $titleKey): void
+    private function renderLegal(string $document, string $titleKey, string $descriptionKey): void
     {
         $legal = Config::load("legal/$document");
         $app = Config::load('app');
@@ -76,6 +98,7 @@ final class DefaultController extends AppController
 
         $this->render('legal', [
             'pageTitle' => $this->lang()->text($titleKey),
+            'pageDescription' => $this->lang()->text($descriptionKey),
             'updated' => $legal['updated'],
             'sections' => $sections,
             // for the header, which lists them
@@ -89,6 +112,7 @@ final class DefaultController extends AppController
 
         $this->render('status', [
             'pageTitle' => $this->lang()->text('status.title'),
+            'pageDescription' => $this->lang()->text('status.lead'),
             'platforms' => $platforms,
             'status' => $this->serviceStatus($platforms),
         ]);
@@ -102,6 +126,7 @@ final class DefaultController extends AppController
 
         $this->render('login', [
             'pageTitle' => $this->lang()->text('login.title'),
+            'pageDescription' => $this->lang()->text('login.description'),
             'loginError' => $this->loginErrorKey(),
             // those with a login of their own
             'loginPlatforms' => array_values(array_filter(

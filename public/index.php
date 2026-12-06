@@ -16,6 +16,7 @@ $routing = new Routing();
 $routing->get('/', DefaultController::class, 'index');
 $routing->post('/language', DefaultController::class, 'setLanguage');
 $routing->get('/status', DefaultController::class, 'status');
+$routing->get('/help', DefaultController::class, 'help');
 $routing->get('/privacy', DefaultController::class, 'privacy');
 $routing->get('/terms', DefaultController::class, 'terms');
 $routing->get('/login', DefaultController::class, 'login');

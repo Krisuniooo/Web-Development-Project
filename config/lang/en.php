@@ -6,6 +6,7 @@ $appName = (require dirname(__DIR__) . '/app.php')['name'];
 
 return [
     "app.name" => $appName,
+    "meta.description" => "$appName moderates Discord and Twitch chats with self-hosted AI models — flag, delete, or time out messages with full transparency.",
     "language.label" => "Language",
 
     "nav.overview" => "Overview",
@@ -28,8 +29,14 @@ return [
     "theme.to_dark" => "Switch to dark mode",
     "panel.back_home" => "Back to home",
     "footer.note" => "Decisions are made by models and can be wrong.",
+    "footer.help" => "Help",
     "footer.privacy" => "Privacy",
     "footer.terms" => "Terms",
+    "help.title" => "Help & setup",
+    "help.lead" => "How to connect Discord or Twitch, tune moderation limits, and fix the most common issues.",
+    "help.description" => "Setup guide and troubleshooting for $appName on Discord and Twitch.",
+    "legal.privacy_description" => "What data $appName collects on Discord and Twitch, how long it is kept, and your rights.",
+    "legal.terms_description" => "Terms of service for using $appName chat moderation bots and web panel.",
     "account.logout" => "Log out",
     "account.managing" => "managing",
     "servers.title" => "Your servers",

@@ -6,7 +6,7 @@ declare(strict_types=1);
 // for how long or who gets it needs a change here too, with a new date.
 // A block is a paragraph, or a list of points; {app}, {operator} and {contact} come from config/app.php.
 return [
-    'updated' => '2026-12-04',
+    'updated' => '2026-12-06',
     'pl' => [
         [
             'heading' => 'Kto odpowiada za Twoje dane',
@@ -33,7 +33,7 @@ return [
             'blocks' => [
                 'Bot czyta wiadomości tylko na podłączonych kanałach: na Discordzie najwyżej na dwóch na serwer, a na Twitchu na czacie podłączonego kanału, na którym bot jest moderatorem. Każdą wiadomość ocenia model moderacji działający na naszym serwerze. Treści wiadomości nie przekazujemy żadnej innej firmie.',
                 'Wiadomości, które nie łamią zasad kanału, nie są zapisywane. Liczymy tylko, ile wiadomości sprawdzono na kanale danego dnia.',
-                'Gdy wiadomość łamie zasadę kanału, bot ją usuwa albo oznacza i zapisuje to zdarzenie:',
+                'Gdy wiadomość łamie zasadę kanału, bot ją oznacza, usuwa albo wycisza autora (także po powtarzających się naruszeniach) i zapisuje to zdarzenie:',
                 [
                     'treść wiadomości oraz identyfikator i nazwę jej autora,',
                     'kanał, identyfikator wiadomości i czas,',
@@ -131,7 +131,7 @@ return [
             'blocks' => [
                 'The bot reads messages only on connected channels: at most two per server on Discord, and on Twitch the chat of a connected channel where the bot is a moderator. A moderation model running on our server judges every message. We do not pass the content of messages to any other company.',
                 'Messages that break no rule of the channel are not stored. We only count how many messages were checked on a channel each day.',
-                'When a message breaks a rule of the channel, the bot deletes or flags it and stores the event:',
+                'When a message breaks a rule of the channel, the bot flags it, deletes it or times out the author (including after repeated offences) and stores the event:',
                 [
                     'the content of the message and the ID and name of its author,',
                     'the channel, the ID of the message and the time,',
