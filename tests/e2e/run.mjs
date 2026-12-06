@@ -2,13 +2,24 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "playwright-core";
 
-// End-to-end browser tests against docker-compose.test.yaml (fake Discord + fake basal-serve).
-// Checks public routes, security headers, CSRF enforcement, full logged-in Discord panel flows,
-// live message checking, wrong-decision feedback, and 0 px horizontal overflow at 320 px (EN & PL).
+// End-to-end browser tests against docker-compose.test.yaml (fake Discord + Twitch + basal-serve).
+// Checks public routes, security headers, CSRF enforcement, full logged-in Discord and Twitch flows,
+// live message checking, wrong-decision feedback, failure states (missing perms, revoked token,
+// unreachable API), and 0 px horizontal overflow at 320 px (EN & PL).
 
 const BASE_URL = (process.env.E2E_BASE_URL || "http://127.0.0.1:18080").replace(/\/$/, "");
+const FAKE_API_URL = (process.env.E2E_FAKE_API_URL || "http://127.0.0.1:18081").replace(/\/$/, "");
 const DESKTOP = { width: 1280, height: 800 };
 const MOBILE = { width: 320, height: 700 };
+
+async function setFakeState(patch) {
+    const res = await fetch(`${FAKE_API_URL}/__control`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+    });
+    assert.equal(res.status, 200, `fake-server /__control returned HTTP ${res.status}`);
+}
 
 function findBrowserExecutable() {
     if (process.env.PLAYWRIGHT_EXECUTABLE_PATH) {
@@ -325,7 +336,178 @@ try {
         await page.goto(`${BASE_URL}/app`, { waitUntil: "domcontentloaded" });
         assert.equal(new URL(page.url()).pathname, "/login");
     });
+
+    await test("Discord missing-permissions warnings and unreachable API fail closed cleanly", async () => {
+        const ctx = await browser.newContext({ viewport: DESKTOP, locale: "en-US" });
+        const p = await ctx.newPage();
+
+        try {
+            await setFakeState({ discordMode: "missing_perms" });
+
+            await p.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });
+            await Promise.all([
+                p.waitForURL("**/app/servers"),
+                p.click('a[href="/auth/discord"]'),
+            ]);
+            await Promise.all([
+                p.waitForURL("**/app"),
+                p.click(".servers-card--manage"),
+            ]);
+
+            assert.ok(
+                (await p.locator(".overview-card.is-status").textContent()).includes("Missing permissions"),
+                "Overview status should warn about missing Discord permissions",
+            );
+
+            await p.goto(`${BASE_URL}/app/channels`, { waitUntil: "domcontentloaded" });
+            const warningText = await p.locator(".channels-warning").first().textContent();
+            assert.ok(warningText.includes("Manage Messages"), `expected Manage Messages in warning, got: ${warningText}`);
+            assert.ok(warningText.includes("Moderate Members"), `expected Moderate Members in warning, got: ${warningText}`);
+
+            // Simulate Discord API outage during a fresh write-time permission check
+            await setFakeState({ discordMode: "unreachable" });
+            await Promise.all([
+                p.waitForURL("**/app/servers"),
+                p.locator('form[action="/app/channels/status"] button[type="submit"]').first().click(),
+            ]);
+
+            const bannerText = await p.locator(".panel-error").first().textContent();
+            assert.ok(
+                bannerText.includes("Discord did not answer"),
+                `expected Discord unreachable banner, got: ${bannerText}`,
+            );
+        } finally {
+            await setFakeState({ discordMode: "ok" });
+            await ctx.close();
+        }
+    });
+
+    await test("Twitch login, /mod warning banner, connect/disconnect own channel, and 320 px layout", async () => {
+        const ctx = await browser.newContext({ viewport: DESKTOP, locale: "en-US" });
+        const p = await ctx.newPage();
+
+        try {
+            await setFakeState({ twitchMode: "ok", twitchAddModStatus: 204 });
+
+            await p.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });
+            await Promise.all([
+                p.waitForURL("**/app/servers"),
+                p.click('a[href="/auth/twitch"]'),
+            ]);
+
+            assert.equal(await p.locator(".servers-card").count(), 2);
+
+            // Manage FriendStream (seeded with bot_is_moderator = false; user is moderator, not owner)
+            const friendCard = p.locator('.servers-card:has-text("FriendStream")');
+            await Promise.all([
+                p.waitForURL("**/app"),
+                friendCard.locator(".servers-card--manage").click(),
+            ]);
+
+            const overviewStatus = await p.locator(".overview-card.is-status").textContent();
+            assert.ok(overviewStatus.includes("Not a moderator"), `expected Not a moderator on Overview, got: ${overviewStatus}`);
+            assert.ok(overviewStatus.includes("/mod ChatWardenBot"), `expected /mod hint on Overview, got: ${overviewStatus}`);
+
+            await p.goto(`${BASE_URL}/app/channels`, { waitUntil: "domcontentloaded" });
+            const modBanner = await p.locator(".panel-error").first().textContent();
+            assert.ok(modBanner.includes("/mod ChatWardenBot"), `expected /mod banner on Channels, got: ${modBanner}`);
+            assert.equal(await p.locator('a[href^="/app/channels?disconnect="]').count(), 0, "non-owner moderator must not see Disconnect");
+            assert.equal(await p.locator(".exemptions").count(), 0, "Twitch should not show Discord role exemptions");
+
+            // Connect user's own Twitch channel (TestStreamer) through /auth/twitch/connect -> addModerator -> /app/channels
+            await p.goto(`${BASE_URL}/app/servers`, { waitUntil: "domcontentloaded" });
+            await Promise.all([
+                p.waitForURL("**/app/channels"),
+                p.click('a[href="/app/servers/connect"]'),
+            ]);
+
+            const notice = await p.locator(".panel-notice").first().textContent();
+            assert.ok(notice.includes("now its moderator"), `expected moderator added notice, got: ${notice}`);
+            assert.ok((await p.locator(".panel-card--status").first().textContent()).includes("Moderated"));
+            assert.equal(await p.locator('a[href="/app/channels?disconnect=1"]').count(), 1, "channel owner should see Disconnect");
+
+            // Verify 0 px horizontal overflow at 320 px on all Twitch panel pages
+            for (const route of ["/app", "/app/servers", "/app/channels", "/app/limits", "/app/logs"]) {
+                await assertNoOverflow(p, route, `Twitch panel ${route}`);
+            }
+
+            // Disconnect own channel and verify Connect returns on /app/servers
+            await p.setViewportSize(DESKTOP);
+            await p.goto(`${BASE_URL}/app/channels?disconnect=1`, { waitUntil: "domcontentloaded" });
+            await Promise.all([
+                p.waitForURL("**/app/servers"),
+                p.click('form[action="/app/channels/disconnect"] button[type="submit"]'),
+            ]);
+            assert.equal(await p.locator('a[href="/app/servers/connect"]').count(), 1);
+        } finally {
+            await setFakeState({ twitchMode: "ok", twitchAddModStatus: 204 });
+            await ctx.close();
+        }
+    });
+
+    await test("Twitch revoked token ends session (/login?error=revoked) and outage recovers cleanly", async () => {
+        const ctx = await browser.newContext({ viewport: DESKTOP, locale: "en-US" });
+        const p = await ctx.newPage();
+
+        try {
+            await setFakeState({ twitchMode: "ok" });
+
+            await p.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });
+            await Promise.all([
+                p.waitForURL("**/app/servers"),
+                p.click('a[href="/auth/twitch"]'),
+            ]);
+            await Promise.all([
+                p.waitForURL("**/app"),
+                p.locator('.servers-card:has-text("FriendStream") .servers-card--manage').click(),
+            ]);
+
+            // Part 1: transient Twitch outage fails closed with inline banner, returns 503 JSON on check-message, and recovers
+            await p.goto(`${BASE_URL}/app/channels`, { waitUntil: "domcontentloaded" });
+            const csrf = await p.locator('form[action="/app/channels/status"] input[name="csrf"]').first().inputValue();
+
+            await setFakeState({ twitchMode: "unreachable" });
+            await Promise.all([
+                p.waitForURL("**/app/servers"),
+                p.locator('form[action="/app/channels/status"] button[type="submit"]').first().click(),
+            ]);
+
+            const outageBanner = await p.locator(".panel-error").first().textContent();
+            assert.ok(outageBanner.includes("Twitch did not answer"), `expected Twitch outage banner, got: ${outageBanner}`);
+
+            const checkOutageStatus = await p.evaluate(async (token) => {
+                const res = await fetch("/app/check-message", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+                    body: JSON.stringify({ text: "hello", language: "en" }),
+                });
+                return res.status;
+            }, csrf);
+            assert.equal(checkOutageStatus, 503);
+
+            // Recovery: once Twitch answers again, /app reopens the managed channel without re-logging in
+            await setFakeState({ twitchMode: "ok" });
+            await p.goto(`${BASE_URL}/app`, { waitUntil: "domcontentloaded" });
+            assert.equal(new URL(p.url()).pathname, "/app");
+
+            // Part 2: revoked Twitch token (HTTP 401) ends session and sends user to /login?error=revoked
+            await p.goto(`${BASE_URL}/app/channels`, { waitUntil: "domcontentloaded" });
+            await setFakeState({ twitchMode: "revoked" });
+            await Promise.all([
+                p.waitForURL("**/login?error=revoked"),
+                p.locator('form[action="/app/channels/status"] button[type="submit"]').first().click(),
+            ]);
+
+            assert.ok((await p.locator(".login-error").textContent()).includes("revoked"));
+            await p.goto(`${BASE_URL}/app`, { waitUntil: "domcontentloaded" });
+            assert.equal(new URL(p.url()).pathname, "/login");
+        } finally {
+            await setFakeState({ twitchMode: "ok" });
+            await ctx.close();
+        }
+    });
 } finally {
+    await setFakeState({ discordMode: "ok", twitchMode: "ok", twitchAddModStatus: 204 }).catch(() => {});
     await browser.close();
 }
 

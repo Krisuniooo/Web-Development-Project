@@ -92,7 +92,11 @@ final class ServerAccessTest extends TestCase
 
     public function testPlatformFailureDeniesAccessWithoutDroppingTheServer(): void
     {
-        self::withSession(['servers' => [self::SERVER]], function (): void {
+        self::withSession([
+            'servers' => [self::SERVER],
+            'managedServerId' => '200',
+            'accessCheck' => ['platform' => 'discord', 'userId' => '100', 'serverId' => '200', 'time' => time()],
+        ], function (): void {
             self::withoutErrorLog(function (): void {
                 $shouldFail = true;
                 $access = self::access(static function () use (&$shouldFail): bool {
@@ -106,6 +110,8 @@ final class ServerAccessTest extends TestCase
                 $this->assertSame(null, $access->confirmedServer(self::USER, '200', fresh: true));
                 $this->assertSame(ServerAccess::FAILURE_UNREACHABLE, $access->lastFailure());
                 $this->assertSame([self::SERVER], $_SESSION['servers']);
+                $this->assertSame('200', $_SESSION['managedServerId']);
+                $this->assertSame(false, isset($_SESSION['accessCheck']));
 
                 // a later successful check clears lastFailure()
                 $shouldFail = false;

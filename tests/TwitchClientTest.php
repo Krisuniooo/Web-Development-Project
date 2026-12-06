@@ -118,6 +118,25 @@ final class TwitchClientTest extends TestCase
         $this->assertSame(false, TwitchClient::isUnauthorized(new RuntimeException('Twitch request failed: no connection')));
     }
 
+    public function testAuthorizeUrlCanBeOverriddenSeparatelyFromAuthUrl(): void
+    {
+        $client = new TwitchClient(
+            'the-client',
+            'the-secret',
+            'http://127.0.0.1:18080/auth/twitch/callback',
+            'http://fake-apis:18081/twitch/oauth2',
+            'http://fake-apis:18081/twitch/helix',
+            'http://127.0.0.1:18081/twitch/oauth2/authorize',
+        );
+
+        $url = $client->authorizeUrl('xyz');
+        $parts = parse_url($url);
+
+        $this->assertSame('127.0.0.1', $parts['host']);
+        $this->assertSame(18081, $parts['port']);
+        $this->assertSame('/twitch/oauth2/authorize', $parts['path']);
+    }
+
     private function client(): TwitchClient
     {
         return new TwitchClient(

@@ -17,6 +17,12 @@ x-test-env: &test-env
   DISCORD_BOT_TOKEN: MTEwMDAwMDAwMDAwMDAwMDAwMQ.fake.bot-token
   DISCORD_API_URL: http://fake-apis:18081/discord/api/v10
   DISCORD_AUTHORIZE_URL: http://127.0.0.1:18081/discord/oauth2/authorize
+  TWITCH_CLIENT_ID: fake-twitch-client-id
+  TWITCH_CLIENT_SECRET: fake-twitch-client-secret
+  TWITCH_BOT_LOGIN: chatwardenbot
+  TWITCH_AUTH_URL: http://fake-apis:18081/twitch/oauth2
+  TWITCH_AUTHORIZE_URL: http://127.0.0.1:18081/twitch/oauth2/authorize
+  TWITCH_API_URL: http://fake-apis:18081/twitch/helix
   BASAL_MINI_URL: http://fake-apis:18081/basal/mini
   BASAL_PICO_URL: http://fake-apis:18081/basal/pico
 

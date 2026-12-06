@@ -1,11 +1,14 @@
 import http from "node:http";
 import { URL } from "node:url";
 
-// Zero-dependency fake Discord OAuth/REST + basal-serve server for isolated E2E tests.
+// Zero-dependency fake Discord + Twitch OAuth/REST + basal-serve server for isolated E2E tests.
 // Listens on PORT (default 18081) and responds deterministically without touching the internet.
+// Supports runtime fault injection via POST /__control for testing missing permissions,
+// revoked tokens (401), and unreachable platform APIs (503).
 
 const PORT = Number(process.env.PORT || 18081);
 
+// Discord fixtures
 const BOT_ID = "100000000000000001";
 const USER_ID = "200000000000000002";
 const GUILD_ID = "300000000000000003";
@@ -19,24 +22,54 @@ const PERM_VIEW = 1n << 10n;
 const PERM_MANAGE_MESSAGES = 1n << 13n;
 const PERM_MODERATE_MEMBERS = 1n << 40n;
 
-const ROLES = [
-    { id: GUILD_ID, name: "@everyone", position: 0, color: 0, permissions: String(PERM_VIEW) },
-    {
-        id: BOT_ROLE_ID,
-        name: "ChatWarden",
-        position: 5,
-        color: 0x5865f2,
-        permissions: String(PERM_VIEW | PERM_MANAGE_MESSAGES | PERM_MODERATE_MEMBERS),
-        tags: { bot_id: BOT_ID },
-    },
-    { id: MOD_ROLE_ID, name: "Moderator", position: 4, color: 0x3498db, permissions: String(PERM_MANAGE_MESSAGES) },
-    { id: VIP_ROLE_ID, name: "VIP", position: 2, color: 0xf1c40f, permissions: "0" },
+// Twitch fixtures
+const TWITCH_BOT_ID = "800000001";
+const TWITCH_BOT_LOGIN = "chatwardenbot";
+const TWITCH_BOT_NAME = "ChatWardenBot";
+const TWITCH_USER_ID = "900000001";
+const TWITCH_USER_LOGIN = "teststreamer";
+const TWITCH_USER_NAME = "TestStreamer";
+const TWITCH_MOD_CHANNEL_ID = "900000002";
+const TWITCH_MOD_LOGIN = "friendstream";
+const TWITCH_MOD_NAME = "FriendStream";
+
+const TWITCH_USERS = [
+    { id: TWITCH_USER_ID, login: TWITCH_USER_LOGIN, display_name: TWITCH_USER_NAME, profile_image_url: "" },
+    { id: TWITCH_MOD_CHANNEL_ID, login: TWITCH_MOD_LOGIN, display_name: TWITCH_MOD_NAME, profile_image_url: "" },
+    { id: TWITCH_BOT_ID, login: TWITCH_BOT_LOGIN, display_name: TWITCH_BOT_NAME, profile_image_url: "" },
 ];
 
 const CHANNELS = [
     { id: CHANNEL_GENERAL_ID, type: 0, name: "general", position: 0, permission_overwrites: [] },
     { id: CHANNEL_OFFTOPIC_ID, type: 0, name: "off-topic", position: 1, permission_overwrites: [] },
 ];
+
+// Controllable fault-injection state for E2E tests (reset between scenarios via POST /__control)
+const state = {
+    discordMode: "ok", // "ok" | "missing_perms" | "unreachable"
+    twitchMode: "ok", // "ok" | "revoked" | "unreachable"
+    twitchAddModStatus: 204, // 204 | 400 | 422 | 500
+};
+
+function discordRoles() {
+    const botPerms = state.discordMode === "missing_perms"
+        ? PERM_VIEW
+        : (PERM_VIEW | PERM_MANAGE_MESSAGES | PERM_MODERATE_MEMBERS);
+
+    return [
+        { id: GUILD_ID, name: "@everyone", position: 0, color: 0, permissions: String(PERM_VIEW) },
+        {
+            id: BOT_ROLE_ID,
+            name: "ChatWarden",
+            position: 5,
+            color: 0x5865f2,
+            permissions: String(botPerms),
+            tags: { bot_id: BOT_ID },
+        },
+        { id: MOD_ROLE_ID, name: "Moderator", position: 4, color: 0x3498db, permissions: String(PERM_MANAGE_MESSAGES) },
+        { id: VIP_ROLE_ID, name: "VIP", position: 2, color: 0xf1c40f, permissions: "0" },
+    ];
+}
 
 function sendJson(res, status, data) {
     const body = JSON.stringify(data);
@@ -86,10 +119,28 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { status: "ok" });
     }
 
-    // Fake Discord OAuth2 consent: immediately redirect back to the local app callback with code + state
+    // Test-only fault-injection control endpoint
+    if (method === "POST" && path === "/__control") {
+        const raw = await readBody(req);
+        const patch = JSON.parse(raw || "{}");
+
+        if (typeof patch.discordMode === "string") {
+            state.discordMode = patch.discordMode;
+        }
+        if (typeof patch.twitchMode === "string") {
+            state.twitchMode = patch.twitchMode;
+        }
+        if (typeof patch.twitchAddModStatus === "number") {
+            state.twitchAddModStatus = patch.twitchAddModStatus;
+        }
+
+        return sendJson(res, 200, state);
+    }
+
+    // --- Fake Discord OAuth2 & REST API v10 ---
     if (method === "GET" && path === "/discord/oauth2/authorize") {
         const redirectUri = url.searchParams.get("redirect_uri") || "";
-        const state = url.searchParams.get("state") || "";
+        const oauthState = url.searchParams.get("state") || "";
 
         if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/auth\/discord\/callback$/.test(redirectUri)) {
             return sendJson(res, 400, { error: "invalid_redirect_uri" });
@@ -97,14 +148,13 @@ const server = http.createServer(async (req, res) => {
 
         const target = new URL(redirectUri);
         target.searchParams.set("code", "fake-discord-code");
-        target.searchParams.set("state", state);
+        target.searchParams.set("state", oauthState);
 
         res.writeHead(302, { Location: target.toString() });
         res.end();
         return;
     }
 
-    // Fake Discord REST API v10
     if (method === "POST" && path === "/discord/api/v10/oauth2/token") {
         await readBody(req);
         return sendJson(res, 200, {
@@ -141,12 +191,16 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { id, username: "RuleBreaker", discriminator: "0", avatar: null });
     }
 
+    if (path.startsWith(`/discord/api/v10/guilds/${GUILD_ID}`) && state.discordMode === "unreachable") {
+        return sendJson(res, 503, { message: "Discord upstream unavailable" });
+    }
+
     if (method === "GET" && path === `/discord/api/v10/guilds/${GUILD_ID}`) {
-        return sendJson(res, 200, { id: GUILD_ID, name: "Test Guild", owner_id: USER_ID, roles: ROLES });
+        return sendJson(res, 200, { id: GUILD_ID, name: "Test Guild", owner_id: USER_ID, roles: discordRoles() });
     }
 
     if (method === "GET" && path === `/discord/api/v10/guilds/${GUILD_ID}/roles`) {
-        return sendJson(res, 200, ROLES);
+        return sendJson(res, 200, discordRoles());
     }
 
     if (method === "GET" && path === `/discord/api/v10/guilds/${GUILD_ID}/channels`) {
@@ -161,7 +215,111 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { user: { id: USER_ID }, roles: [] });
     }
 
-    // Fake basal-serve inference
+    // --- Fake Twitch OAuth2 & Helix API ---
+    if (method === "GET" && path === "/twitch/oauth2/authorize") {
+        const redirectUri = url.searchParams.get("redirect_uri") || "";
+        const oauthState = url.searchParams.get("state") || "";
+
+        if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/auth\/twitch\/callback$/.test(redirectUri)) {
+            return sendJson(res, 400, { error: "invalid_redirect_uri" });
+        }
+
+        const target = new URL(redirectUri);
+        target.searchParams.set("code", "fake-twitch-code");
+        target.searchParams.set("state", oauthState);
+
+        res.writeHead(302, { Location: target.toString() });
+        res.end();
+        return;
+    }
+
+    if (method === "POST" && path === "/twitch/oauth2/token") {
+        await readBody(req);
+        return sendJson(res, 200, {
+            access_token: "fake-twitch-user-token",
+            refresh_token: "fake-twitch-refresh-token",
+            expires_in: 14400,
+            token_type: "bearer",
+        });
+    }
+
+    if (method === "GET" && path === "/twitch/oauth2/validate") {
+        if (state.twitchMode === "revoked") {
+            return sendJson(res, 401, { status: 401, message: "invalid access token" });
+        }
+        if (state.twitchMode === "unreachable") {
+            return sendJson(res, 503, { status: 503, message: "Twitch upstream unavailable" });
+        }
+
+        return sendJson(res, 200, {
+            client_id: "fake-twitch-client-id",
+            login: TWITCH_USER_LOGIN,
+            scopes: ["user:read:moderated_channels", "channel:manage:moderators"],
+            user_id: TWITCH_USER_ID,
+            expires_in: 14400,
+        });
+    }
+
+    if (method === "POST" && path === "/twitch/oauth2/revoke") {
+        await readBody(req);
+        return sendJson(res, 200, {});
+    }
+
+    if (method === "GET" && path === "/twitch/helix/users") {
+        const ids = url.searchParams.getAll("id");
+        const data = ids.length === 0
+            ? [TWITCH_USERS[0]]
+            : TWITCH_USERS.filter((u) => ids.includes(u.id));
+
+        return sendJson(res, 200, { data });
+    }
+
+    if (method === "GET" && path === "/twitch/helix/moderation/channels") {
+        if (state.twitchMode === "revoked") {
+            return sendJson(res, 401, { error: "Unauthorized", status: 401, message: "Invalid OAuth token" });
+        }
+        if (state.twitchMode === "unreachable") {
+            return sendJson(res, 503, { error: "Service Unavailable", status: 503, message: "Twitch upstream unavailable" });
+        }
+
+        return sendJson(res, 200, {
+            data: [
+                {
+                    broadcaster_id: TWITCH_MOD_CHANNEL_ID,
+                    broadcaster_login: TWITCH_MOD_LOGIN,
+                    broadcaster_name: TWITCH_MOD_NAME,
+                },
+            ],
+            pagination: {},
+        });
+    }
+
+    if (method === "GET" && path === "/twitch/helix/channels") {
+        const broadcasterId = url.searchParams.get("broadcaster_id") || TWITCH_USER_ID;
+        return sendJson(res, 200, {
+            data: [{ broadcaster_id: broadcasterId, broadcaster_language: "en" }],
+        });
+    }
+
+    if (method === "POST" && path === "/twitch/helix/moderation/moderators") {
+        await readBody(req);
+
+        if (state.twitchAddModStatus === 204) {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (state.twitchAddModStatus === 400) {
+            return sendJson(res, 400, { status: 400, message: "The user specified in user_id is already a moderator." });
+        }
+        if (state.twitchAddModStatus === 422) {
+            return sendJson(res, 422, { status: 422, message: "The user in user_id is a VIP." });
+        }
+
+        return sendJson(res, 500, { status: 500, message: "Internal Twitch error" });
+    }
+
+    // --- Fake basal-serve inference ---
     if (method === "POST" && (path === "/basal/mini/v1/systemone" || path === "/basal/pico/v1/systemone")) {
         const raw = await readBody(req);
         const payload = JSON.parse(raw || "{}");

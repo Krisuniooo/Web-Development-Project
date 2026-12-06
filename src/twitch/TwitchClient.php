@@ -47,6 +47,7 @@ final class TwitchClient
         private string $redirectUri,
         private string $authUrl,
         private string $apiUrl,
+        private ?string $authorizeUrl = null,
     ) {
     }
 
@@ -59,6 +60,7 @@ final class TwitchClient
             rtrim((string) getenv('APP_URL'), '/') . '/auth/twitch/callback',
             getenv('TWITCH_AUTH_URL') ?: self::AUTH_URL,
             getenv('TWITCH_API_URL') ?: self::API_URL,
+            getenv('TWITCH_AUTHORIZE_URL') ?: null,
         );
     }
 
@@ -379,7 +381,9 @@ final class TwitchClient
 
     private function buildAuthorizeUrl(string $state, string $scope, bool $forceVerify): string
     {
-        return $this->authUrl . '/authorize?' . http_build_query([
+        $base = $this->authorizeUrl ?? ($this->authUrl . '/authorize');
+
+        return $base . '?' . http_build_query([
             'response_type' => 'code',
             'client_id' => $this->clientId,
             'scope' => $scope,

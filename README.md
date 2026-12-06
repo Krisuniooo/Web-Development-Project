@@ -135,7 +135,7 @@ docker compose -p chatwarden-test -f docker-compose.test.yaml up -d --build --wa
 node tests/e2e/run.mjs
 docker compose -p chatwarden-test -f docker-compose.test.yaml down -v
 ```
-Testy jednostkowe w `tests/*Test.php` działają bez zewnętrznych zależności, bazy i sieci. Testy przeglądarkowe w `tests/e2e/run.mjs` uruchamiają headless Chrome/Edge (`playwright-core`) przeciwko izolowanemu stosowi `docker-compose.test.yaml` z lekkim serwerem atrapowym `tests/e2e/fake-server.mjs` (Discord OAuth/REST + `basal-serve`). GitHub Actions (`.github/workflows/ci.yml`) przy każdym pushu i PR uruchamia lint PHP, `php bin/test.php` oraz pełną paczkę E2E (w tym weryfikację braku poziomego przewijania przy 320 px w EN i PL).
+Testy jednostkowe w `tests/*Test.php` działają bez zewnętrznych zależności, bazy i sieci. Testy przeglądarkowe w `tests/e2e/run.mjs` uruchamiają headless Chrome/Edge (`playwright-core`) przeciwko izolowanemu stosowi `docker-compose.test.yaml` z lekkim serwerem atrapowym `tests/e2e/fake-server.mjs` (Discord i Twitch OAuth/API + `basal-serve`, z obsługą symulacji awarii i wygasłych tokenów). GitHub Actions (`.github/workflows/ci.yml`) przy każdym pushu i PR uruchamia lint PHP, `php bin/test.php` oraz pełną paczkę E2E (w tym weryfikację braku poziomego przewijania przy 320 px w EN i PL).
 
 ### Ręczne uruchomienie czyszczenia (cron)
 ```shell

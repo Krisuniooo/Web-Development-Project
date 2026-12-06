@@ -6,28 +6,33 @@ use App\Config;
 use App\Database;
 use App\Model\ChannelRule;
 use App\Model\ModerationEvent;
+use App\Repository\BotAccountRepository;
 use App\Repository\ChannelRepository;
 use App\Repository\ModerationEventRepository;
 use App\Repository\ServerRepository;
 use App\Repository\ServiceStatusRepository;
+use App\Secrets;
 
 require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 
-// Seeds deterministic Discord server, channel, bot heartbeat, and sample moderation events into the isolated
-// E2E test database so Overview charts, Channels, Limits, and Logs all render realistic data.
+// Seeds deterministic Discord and Twitch servers, channels, bot heartbeats, bot account, and sample
+// moderation events into the isolated E2E test database.
 
 $pdo = (new Database())->connect();
-$serverId = '300000000000000003';
-$channelPlatformId = '500000000000000001';
-
-(new ServerRepository($pdo))->saveActive('discord', $serverId, 'Test Guild');
-(new ServiceStatusRepository($pdo))->report(ServiceStatusRepository::bot('discord'));
-
+$servers = new ServerRepository($pdo);
 $channels = new ChannelRepository($pdo);
+$status = new ServiceStatusRepository($pdo);
 $defaults = Config::load('channel-defaults');
-$channels->createFirst('discord', $serverId, $channelPlatformId, 'general', $defaults['model'], 'en', $defaults['rules']);
 
-$connected = $channels->findForServer('discord', $serverId);
+// --- Discord fixture: Test Guild + #general + 3 sample events ---
+$discordServerId = '300000000000000003';
+$discordChannelId = '500000000000000001';
+
+$servers->saveActive('discord', $discordServerId, 'Test Guild');
+$status->report(ServiceStatusRepository::bot('discord'));
+$channels->createFirst('discord', $discordServerId, $discordChannelId, 'general', $defaults['model'], 'en', $defaults['rules']);
+
+$connected = $channels->findForServer('discord', $discordServerId);
 $channel = $connected[0];
 $channels->countCheck($channel->getId());
 $channels->countCheck($channel->getId());
@@ -35,11 +40,11 @@ $channels->countCheck($channel->getId());
 
 $events = new ModerationEventRepository($pdo);
 
-if ($events->findForServer('discord', $serverId, null, 1) === []) {
+if ($events->findForServer('discord', $discordServerId, null, 1) === []) {
     $events->add(new ModerationEvent(
         null,
         $channel->getId(),
-        $channelPlatformId,
+        $discordChannelId,
         'general',
         '600000000000000001',
         '700000000000000001',
@@ -54,7 +59,7 @@ if ($events->findForServer('discord', $serverId, null, 1) === []) {
     $events->add(new ModerationEvent(
         null,
         $channel->getId(),
-        $channelPlatformId,
+        $discordChannelId,
         'general',
         '600000000000000002',
         '700000000000000001',
@@ -69,7 +74,7 @@ if ($events->findForServer('discord', $serverId, null, 1) === []) {
     $events->add(new ModerationEvent(
         null,
         $channel->getId(),
-        $channelPlatformId,
+        $discordChannelId,
         'general',
         '600000000000000003',
         '700000000000000002',
@@ -82,5 +87,23 @@ if ($events->findForServer('discord', $serverId, null, 1) === []) {
         0.76,
     ));
 }
+
+// --- Twitch fixture: authorized bot account + FriendStream (where bot is NOT yet a moderator) ---
+$secrets = Secrets::fromEnvironment();
+(new BotAccountRepository($pdo))->save(
+    'twitch',
+    '800000001',
+    'ChatWardenBot',
+    $secrets->seal('fake-twitch-bot-refresh'),
+    $secrets->seal('fake-twitch-bot-access'),
+    time() + 14400,
+);
+$status->report(ServiceStatusRepository::bot('twitch'));
+
+$twitchModChannelId = '900000002';
+$servers->saveActive('twitch', $twitchModChannelId, 'FriendStream');
+$channels->createFirst('twitch', $twitchModChannelId, $twitchModChannelId, 'FriendStream', $defaults['model'], 'en', $defaults['rules']);
+// Mark bot_is_moderator = false on FriendStream so E2E verifies the /mod warning banners on Overview and Channels
+$servers->saveBotModerator('twitch', []);
 
 echo "Seeded E2E database successfully.\n";

@@ -232,8 +232,10 @@ final class ServerAccess
                     ? TwitchClient::fromEnvironment()->canManageChannel($this->platformToken(), $userId, $serverId)
                     : DiscordBotClient::fromEnvironment()->canManageServer($serverId, $userId));
         } catch (RuntimeException $exception) {
-            // without an answer nobody gets in, but the server stays on the list for when the platform answers again
+            // without an answer nobody gets in, but the server stays on the list for when the platform answers again;
+            // drop any earlier viewing cache so the redirect back to /app/servers shows the outage banner immediately
             error_log('Panel could not check the access to a server: ' . strtok($exception->getMessage(), "\n"));
+            unset($_SESSION['accessCheck']);
 
             // a user's token Twitch no longer takes cannot answer later either, so end the login and tell the user why
             if ($user['platform'] === 'twitch' && TwitchClient::isUnauthorized($exception)) {
