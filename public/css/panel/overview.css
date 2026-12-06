@@ -715,6 +715,12 @@
   .overview-chart--col {
     position: static;
   }
+  .overview-chart--tooltip {
+    width: max-content;
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
   .overview-chart--col.is-start .overview-chart--tooltip,
   .overview-chart--col.is-end .overview-chart--tooltip {
     right: auto;

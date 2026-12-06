@@ -60,3 +60,21 @@
     display: none;
   }
 }
+
+@media (max-width: 30rem) {
+  .panel-header {
+    gap: var(--space-1);
+  }
+  .panel-header--back {
+    min-width: 0;
+    padding: var(--space-1) 0.75rem;
+    font-size: var(--font-size-xs);
+  }
+  .panel-header--back-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .panel-header .nav-settings {
+    flex-shrink: 0;
+  }
+}
