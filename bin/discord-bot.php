@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Config;
 use App\Database;
 use App\Discord\DiscordBotClient;
 use App\Discord\DiscordClient;
@@ -35,6 +36,7 @@ try {
         $database,
     );
     $queue = new ModerationQueue($requests, $moderator->act(...), $moderator->countChecked(...));
+    $queue->warmUp(array_keys(Config::load('moderation')));
     $events = new DiscordEvents($database, $queue);
     $gateway = new DiscordGateway(
         $token,

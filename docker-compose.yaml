@@ -9,6 +9,12 @@ services:
       - .:/app
     depends_on:
       - php
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/css/style.css || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
     networks:
       - pg-network
 
@@ -59,6 +65,12 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
     volumes:
       - .:/app
     networks:
@@ -131,6 +143,12 @@ services:
       BASAL_REVISION: 162d336b27b29939ea0978c925492752f8d1b7c7
       BASAL_FILE: basal-2.0-mini-Q8_0.gguf
     restart: on-failure
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
     volumes:
       - basal-models:/root/.cache/huggingface
     networks:
@@ -147,6 +165,12 @@ services:
       BASAL_REVISION: c125629c09ca8fcaa62113e0f12ba5abc5e14896
       BASAL_FILE: basal-omni-pico-Q8_0.gguf
     restart: on-failure
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
     volumes:
       - basal-models:/root/.cache/huggingface
     networks:

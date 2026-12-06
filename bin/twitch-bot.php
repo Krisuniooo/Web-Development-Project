@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Config;
 use App\Database;
 use App\Moderation\ModerationQueue;
 use App\Moderation\PendingRequests;
@@ -34,6 +35,7 @@ try {
     $requests = new PendingRequests();
     $moderator = new TwitchModerator($requests, $twitch, $database);
     $queue = new ModerationQueue($requests, $moderator->act(...), $moderator->countChecked(...));
+    $queue->warmUp(array_keys(Config::load('moderation')));
     $events = new TwitchEvents($database, $queue, $token, $twitch);
     $eventSub = new TwitchEventSub(
         // Twitch's own address, or a fake one for tests

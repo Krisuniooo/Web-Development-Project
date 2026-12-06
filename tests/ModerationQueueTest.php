@@ -145,6 +145,19 @@ final class ModerationQueueTest extends TestCase
         $this->assertSame(0, $requests->delayedCount());
     }
 
+    public function testWarmUpSkipsUnknownModelsCleanlyWithoutAffectingQueueOrCache(): void
+    {
+        $now = 1000.0;
+        $queue = $this->makeQueue($now, $checked, $broken);
+
+        $this->quietly(fn() => $queue->warmUp(['missing-model']));
+
+        $this->assertSame(0, $queue->waitingCount());
+        $this->assertSame(0, $queue->cachedScoreCount());
+        $this->assertSame([], $checked);
+        $this->assertSame([], $broken);
+    }
+
     /**
      * @param list<string>|null $checked
      * @param list<string>|null $broken

@@ -109,6 +109,46 @@ final class ModerationQueue
         return count($this->scoreCache);
     }
 
+    /**
+     * Queues one non-blocking warmup inference per model slug so basal-serve initializes KV caches and threads
+     * before the first real chat message arrives (avoiding cold-start timeouts against MAX_WAIT_SECONDS).
+     * Never counts toward channel_checks or populates the score cache.
+     *
+     * @param list<string> $models
+     */
+    public function warmUp(array $models): void
+    {
+        foreach ($models as $slug) {
+            try {
+                $classifier = $this->classifier($slug);
+                $languages = $classifier->languages();
+
+                if ($languages === []) {
+                    continue;
+                }
+
+                $language = $languages[0];
+                $request = $classifier->scoresRequest('ok', $language);
+            } catch (Throwable $error) {
+                Log::line(sprintf('Warmup skipped for %s: %s', $slug, preg_replace('/\s+/', ' ', $error->getMessage())));
+                continue;
+            }
+
+            $sentAt = ($this->clock)();
+            $this->requests->send(
+                $request,
+                function (CurlHandle $done, ?string $response) use ($classifier, $slug, $language, $sentAt): void {
+                    try {
+                        $classifier->readScores($done, $response, $language);
+                        Log::line(sprintf('Warmed up %s in %.1f s', $slug, ($this->clock)() - $sentAt));
+                    } catch (Throwable $error) {
+                        Log::line(sprintf('Warmup failed for %s: %s', $slug, preg_replace('/\s+/', ' ', $error->getMessage())));
+                    }
+                },
+            );
+        }
+    }
+
     /** Stores model scores for (model, language, text) under a fixed-size hash key, evicting the oldest entry past SCORE_CACHE_SIZE. */
     public function rememberScores(string $model, string $language, string $text, array $scores): void
     {
