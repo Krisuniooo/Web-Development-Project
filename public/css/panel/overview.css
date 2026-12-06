@@ -290,6 +290,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
+  overflow-x: clip;
 }
 
 .overview-chart--grid {
@@ -710,6 +711,21 @@
   .overview-chart--bars,
   .overview-chart--xaxis {
     gap: 2px;
+  }
+  .overview-chart--col {
+    position: static;
+  }
+  .overview-chart--col.is-start .overview-chart--tooltip,
+  .overview-chart--col.is-end .overview-chart--tooltip {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%) translateY(0.25rem);
+  }
+  .overview-chart--col.is-start:hover .overview-chart--tooltip,
+  .overview-chart--col.is-start:focus-visible .overview-chart--tooltip,
+  .overview-chart--col.is-end:hover .overview-chart--tooltip,
+  .overview-chart--col.is-end:focus-visible .overview-chart--tooltip {
+    transform: translateX(-50%) translateY(0);
   }
   .overview-chart.is-dense .overview-chart--bars {
     gap: 2px;

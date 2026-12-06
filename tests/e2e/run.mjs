@@ -1,0 +1,333 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { chromium } from "playwright-core";
+
+// End-to-end browser tests against docker-compose.test.yaml (fake Discord + fake basal-serve).
+// Checks public routes, security headers, CSRF enforcement, full logged-in Discord panel flows,
+// live message checking, wrong-decision feedback, and 0 px horizontal overflow at 320 px (EN & PL).
+
+const BASE_URL = (process.env.E2E_BASE_URL || "http://127.0.0.1:18080").replace(/\/$/, "");
+const DESKTOP = { width: 1280, height: 800 };
+const MOBILE = { width: 320, height: 700 };
+
+function findBrowserExecutable() {
+    if (process.env.PLAYWRIGHT_EXECUTABLE_PATH) {
+        return process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+    }
+
+    const candidates = [
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+    ];
+
+    return candidates.find((p) => fs.existsSync(p)) || undefined;
+}
+
+let passed = 0;
+let failed = 0;
+
+async function test(name, fn) {
+    try {
+        await fn();
+        passed++;
+        console.log(`  PASS  ${name}`);
+    } catch (error) {
+        failed++;
+        console.error(`  FAIL  ${name}`);
+        console.error(`        ${error.message}`);
+    }
+}
+
+async function assertNoOverflow(page, urlPath, label) {
+    await page.setViewportSize(MOBILE);
+    if (urlPath !== null) {
+        const res = await page.goto(`${BASE_URL}${urlPath}`, { waitUntil: "domcontentloaded" });
+        assert.ok(res && res.status() < 500, `${label}: HTTP ${res?.status()}`);
+    }
+    await page.waitForTimeout(150);
+
+    const metrics = await page.evaluate(() => {
+        const doc = document.documentElement;
+        const delta = doc.scrollWidth - doc.clientWidth;
+        const offenders = [];
+
+        if (delta > 1) {
+            for (const el of document.querySelectorAll("body *")) {
+                const rect = el.getBoundingClientRect();
+                if (rect.width > 0 && rect.right > doc.clientWidth + 1) {
+                    const cls = typeof el.className === "string" ? el.className.trim() : "";
+                    offenders.push(`${el.tagName.toLowerCase()}${cls ? "." + cls.split(/\s+/).join(".") : ""} (right=${Math.round(rect.right)} > ${doc.clientWidth})`);
+                    if (offenders.length >= 5) break;
+                }
+            }
+        }
+
+        return { clientWidth: doc.clientWidth, scrollWidth: doc.scrollWidth, delta, offenders };
+    });
+
+    assert.ok(
+        metrics.delta <= 1,
+        `${label}: horizontal overflow at 320px (scrollWidth=${metrics.scrollWidth} > clientWidth=${metrics.clientWidth}; offenders: ${metrics.offenders.join(", ")})`,
+    );
+}
+
+const executablePath = findBrowserExecutable();
+const browser = await chromium.launch({
+    executablePath,
+    headless: true,
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+});
+
+try {
+    const context = await browser.newContext({ viewport: DESKTOP, locale: "en-US" });
+    const page = await context.newPage();
+
+    console.log(`Running ChatWarden E2E suite against ${BASE_URL}`);
+
+    await test("public routes return 200 with security headers and meta tags", async () => {
+        for (const route of ["/", "/help", "/status", "/privacy", "/terms", "/login"]) {
+            const response = await page.goto(`${BASE_URL}${route}`, { waitUntil: "domcontentloaded" });
+            assert.equal(response.status(), 200, `${route} expected 200`);
+            const headers = response.headers();
+            assert.ok(headers["content-security-policy"]?.includes("script-src 'self'"), `${route} missing strict CSP`);
+            assert.equal(headers["x-frame-options"], "DENY", `${route} missing X-Frame-Options`);
+            assert.equal(headers["x-content-type-options"], "nosniff", `${route} missing nosniff`);
+
+            const hasMeta = await page.evaluate(() => Boolean(
+                document.querySelector('meta[name="description"]')?.getAttribute("content")
+                && document.querySelector('meta[property="og:title"]')?.getAttribute("content"),
+            ));
+            assert.equal(hasMeta, true, `${route} missing meta description or og:title`);
+        }
+    });
+
+    await test("unknown routes return styled 404 and unauthenticated /app redirects to /login", async () => {
+        const missing = await page.goto(`${BASE_URL}/does-not-exist`, { waitUntil: "domcontentloaded" });
+        assert.equal(missing.status(), 404);
+        assert.equal(await page.locator(".error-box .error-code").textContent(), "404");
+
+        await page.goto(`${BASE_URL}/app`, { waitUntil: "domcontentloaded" });
+        assert.equal(new URL(page.url()).pathname, "/login");
+        assert.equal(await page.locator(".login-error").count(), 0);
+    });
+
+    await test("login error query banners render cleanly for expired and revoked sessions", async () => {
+        await page.goto(`${BASE_URL}/login?error=expired`, { waitUntil: "domcontentloaded" });
+        assert.ok((await page.locator(".login-error").textContent()).includes("expired"));
+
+        await page.goto(`${BASE_URL}/login?error=revoked`, { waitUntil: "domcontentloaded" });
+        assert.ok((await page.locator(".login-error").textContent()).includes("revoked"));
+    });
+
+    await test("public pages have 0 px horizontal overflow at 320 px and no models overlap", async () => {
+        for (const route of ["/", "/help", "/status", "/privacy", "/terms", "/login", "/does-not-exist"]) {
+            await assertNoOverflow(page, route, `public ${route}`);
+        }
+
+        await page.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(150);
+        const overlaps = await page.evaluate(() => {
+            const center = document.querySelector(".models-display--center")?.getBoundingClientRect();
+            if (!center) return true;
+            for (const item of document.querySelectorAll(".models-orbit-item")) {
+                const r = item.getBoundingClientRect();
+                const hit = !(r.right <= center.left || r.left >= center.right || r.bottom <= center.top || r.top >= center.bottom);
+                if (hit) return true;
+            }
+            return false;
+        });
+        assert.equal(overlaps, false, "models cards must not overlap center logo at 320 px");
+        await page.setViewportSize(DESKTOP);
+    });
+
+    await test("Discord OAuth login flow signs in and opens Test Guild Overview", async () => {
+        await page.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });
+        await Promise.all([
+            page.waitForURL("**/app/servers"),
+            page.click('a[href="/auth/discord"]'),
+        ]);
+
+        assert.ok((await page.locator(".servers-card--name").first().textContent()).includes("Test Guild"));
+        await Promise.all([
+            page.waitForURL("**/app"),
+            page.click(".servers-card--manage"),
+        ]);
+
+        assert.equal(await page.locator(".overview-radar--svg").count(), 1);
+        assert.equal(await page.locator(".overview-chart--bars").count(), 1);
+        assert.ok((await page.locator(".overview-card.is-status").textContent()).includes("Connected"));
+        assert.ok((await page.locator(".overview-author--name").first().textContent()).includes("ChatterOne"));
+    });
+
+    await test("POST without valid CSRF token is rejected with 403", async () => {
+        const status = await page.evaluate(async () => {
+            const res = await fetch("/app/manage", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "server=300000000000000003&csrf=invalid-token",
+            });
+            return res.status;
+        });
+        assert.equal(status, 403);
+    });
+
+    await test("Channels tab manages slots, pause/resume, model/language, and exemptions", async () => {
+        await page.goto(`${BASE_URL}/app/channels`, { waitUntil: "domcontentloaded" });
+        assert.equal(await page.locator(".channels-warning").count(), 0, "no missing-permission warning when bot has all perms");
+
+        // Connect slot 2 (#off-topic)
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            page.click('form[action="/app/channels/connect"] button[type="submit"]'),
+        ]);
+        assert.equal(await page.locator('.panel-card:not(.is-free):not(.exemptions)').count(), 2);
+
+        // Pause and resume first channel
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            page.locator('form[action="/app/channels/status"] button[type="submit"]').first().click(),
+        ]);
+        assert.ok((await page.locator(".panel-card--status").first().textContent()).includes("Paused"));
+
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            page.locator('form[action="/app/channels/status"] button[type="submit"]').first().click(),
+        ]);
+        assert.ok((await page.locator(".panel-card--status").first().textContent()).includes("Moderated"));
+
+        // Add Moderator exempt role
+        await page.click(".exemptions-picker--open");
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            page.locator('.exemptions-picker--choice:has-text("Moderator")').click(),
+        ]);
+        assert.equal(await page.locator('.exemptions-role--name:has-text("Moderator")').count(), 1);
+    });
+
+    await test("Limits tab saves escalation/timeout settings and checks a live message via fake basal-serve", async () => {
+        await page.goto(`${BASE_URL}/app/limits`, { waitUntil: "domcontentloaded" });
+
+        const firstForm = page.locator('form[action="/app/limits/rules"]').first();
+        await firstForm.locator('input[name="escalationAfter"][value="3"]').check({ force: true });
+        await firstForm.locator('input[name="escalationWindowMinutes"][value="60"]').check({ force: true });
+        await firstForm.locator('input[name="timeoutSeconds"][value="300"]').check({ force: true });
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            firstForm.locator('button[type="submit"]').click(),
+        ]);
+
+        const reloadedForm = page.locator('form[action="/app/limits/rules"]').first();
+        assert.equal(await reloadedForm.locator('input[name="escalationAfter"][value="3"]').isChecked(), true);
+        assert.equal(await reloadedForm.locator('input[name="timeoutSeconds"][value="300"]').isChecked(), true);
+
+        // Open Check a message and test a message containing "badword"
+        await page.click(".message-check--summary");
+        await page.fill(".message-check--text", "This has a badword in it");
+        await page.click(".message-check--submit");
+        await page.waitForSelector(".message-check--result:not([hidden])");
+
+        const tableText = await page.locator(".message-check--table").textContent();
+        assert.ok(tableText.includes("94%"), `expected 94% profanity score, got: ${tableText}`);
+    });
+
+    await test("Logs tab filters, marks wrong decision, updates top offenders, and serves permalinks", async () => {
+        await page.goto(`${BASE_URL}/app/logs`, { waitUntil: "domcontentloaded" });
+        assert.equal(await page.locator(".logs-event").count(), 3);
+
+        // Filter by timeout action
+        await page.selectOption('.logs-filters select[name="action"]', "timeout");
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            page.click('.logs-filters button[type="submit"]'),
+        ]);
+        assert.equal(await page.locator(".logs-event").count(), 1);
+
+        // Clear filters and mark GamerTwo's flagged event as a wrong decision
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            page.click(".logs-filters a.panel-button"),
+        ]);
+        const targetRow = page.locator('.logs-event:has-text("this boss killed me again")');
+        await targetRow.locator("summary").click();
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            targetRow.locator(".logs-event--feedback-btn").click(),
+        ]);
+        assert.equal(await page.locator(".logs-event--wrong-badge").count(), 1);
+
+        // Filter by marked wrong
+        await page.selectOption('.logs-filters select[name="wrong"]', "1");
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            page.click('.logs-filters button[type="submit"]'),
+        ]);
+        assert.equal(await page.locator(".logs-event").count(), 1);
+
+        // Open event permalink & verify nonexistent event returns 404
+        await page.locator(".logs-event summary").first().click();
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            page.locator(".logs-event--open").first().click(),
+        ]);
+        assert.ok(new URL(page.url()).pathname.startsWith("/app/logs/"));
+        assert.equal(await page.locator(".log-event--title").count(), 1);
+
+        const missingEvent = await page.goto(`${BASE_URL}/app/logs/999999`, { waitUntil: "domcontentloaded" });
+        assert.equal(missingEvent.status(), 404);
+
+        // Overturned GamerTwo event must no longer appear in Overview's top offenders
+        await page.goto(`${BASE_URL}/app`, { waitUntil: "domcontentloaded" });
+        const authors = await page.locator(".overview-author--name").allTextContents();
+        assert.equal(authors.includes("GamerTwo"), false, "wrong-decision author must be excluded from top offenders");
+        assert.equal(authors.includes("ChatterOne"), true);
+    });
+
+    await test("all logged-in panel pages have 0 px horizontal overflow at 320 px (EN & PL)", async () => {
+        const panelRoutes = ["/app", "/app?days=30", "/app/servers", "/app/channels", "/app/limits", "/app/logs"];
+
+        for (const route of panelRoutes) {
+            await assertNoOverflow(page, route, `panel EN ${route}`);
+        }
+
+        // Open Limits message-check result table at 320 px too
+        await page.goto(`${BASE_URL}/app/limits`, { waitUntil: "domcontentloaded" });
+        await page.click(".message-check--summary");
+        await page.fill(".message-check--text", "badword");
+        await page.click(".message-check--submit");
+        await page.waitForSelector(".message-check--result:not([hidden])");
+        await assertNoOverflow(page, null, "panel EN /app/limits (message-check open)");
+
+        // Switch UI language to Polish and re-check the densest panel pages at 320 px
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+            page.click('.available-language[value="pl"]'),
+        ]);
+
+        for (const route of ["/app", "/app/channels", "/app/limits", "/app/logs", "/status"]) {
+            await assertNoOverflow(page, route, `panel PL ${route}`);
+        }
+    });
+
+    await test("logout ends the session and protects /app again", async () => {
+        await page.setViewportSize(DESKTOP);
+        await page.goto(`${BASE_URL}/app`, { waitUntil: "domcontentloaded" });
+        await Promise.all([
+            page.waitForURL("**/"),
+            page.click(".sidebar-account--logout"),
+        ]);
+
+        await page.goto(`${BASE_URL}/app`, { waitUntil: "domcontentloaded" });
+        assert.equal(new URL(page.url()).pathname, "/login");
+    });
+} finally {
+    await browser.close();
+}
+
+console.log(`\nE2E summary: ${passed} passed, ${failed} failed`);
+process.exit(failed > 0 ? 1 : 0);

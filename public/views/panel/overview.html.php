@@ -153,7 +153,8 @@ $stats = $overview['stats'];
                                 $dayTotal = $deleted + $flagged;
                                 $label = $shortDay($point['day']);
                                 $height = $dayTotal === 0 ? 0 : max(4, round($dayTotal / $scaleMax * 100, 1));
-                                $edge = $index < 2 ? ' is-start' : ($index >= $dayCount - 2 ? ' is-end' : '');
+                                $edgeMargin = $isDense ? intdiv($dayCount, 4) : 2;
+                                $edge = $index < $edgeMargin ? ' is-start' : ($index >= $dayCount - $edgeMargin ? ' is-end' : '');
                                 $tooltip = sprintf($t('overview.chart_tooltip'), $e($label), $deleted, $flagged);
                                 ?>
                                 <li

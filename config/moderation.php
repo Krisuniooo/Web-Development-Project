@@ -16,8 +16,8 @@ $englishThresholds = [
 
 return [
     'basal-mini' => [
-        // the model's container; it has no port outside Docker
-        'url' => 'http://basal-mini:8000',
+        // the model's container (or a fake server URL in E2E tests); it has no port outside Docker
+        'url' => getenv('BASAL_MINI_URL') ?: 'http://basal-mini:8000',
         // the exceptions name what the model took for a violation: slang and colours as racism, beating someone
         // in a game as harassment; the swear words name the forms it missed
         'questions' => [
@@ -45,7 +45,7 @@ return [
     ],
     // English only: in Polish pico missed too much (docs/models.md), and the database refuses that pair too
     'basal-pico' => [
-        'url' => 'http://basal-pico:8000',
+        'url' => getenv('BASAL_PICO_URL') ?: 'http://basal-pico:8000',
         // shorter than those of mini: with the longer exceptions pico answered every harassment with about 0.5
         // and caught none of it on tests/models/en.php
         'questions' => [

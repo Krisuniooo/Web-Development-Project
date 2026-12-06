@@ -44,7 +44,7 @@ final class AuthController extends AppController
             $this->redirect('/login?error=not_configured');
         }
 
-        $this->redirect(DiscordClient::AUTHORIZE_URL . '?' . http_build_query([
+        $this->redirect(DiscordClient::authorizeUrl() . '?' . http_build_query([
             'response_type' => 'code',
             'client_id' => getenv('DISCORD_CLIENT_ID'),
             // guilds: the servers the user is on, so the panel can offer to add the bot to them

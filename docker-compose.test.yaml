@@ -1,0 +1,111 @@
+# Isolated E2E test stack: ephemeral Postgres + fake Discord/Basal APIs, completely separate from dev .env and pg-data.
+# Run with:
+#   docker compose -p chatwarden-test -f docker-compose.test.yaml up -d --build --wait
+#   node tests/e2e/run.mjs
+#   docker compose -p chatwarden-test -f docker-compose.test.yaml down -v
+
+x-test-env: &test-env
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: test_app
+  DB_USERNAME: test_app
+  DB_PASSWORD: test_password
+  APP_URL: http://127.0.0.1:18080
+  APP_KEY: dGVzdC1hcHAta2V5LTMtYnl0ZXMtbWluaW11bS0xMjM0NTY=
+  DISCORD_CLIENT_ID: "100000000000000001"
+  DISCORD_CLIENT_SECRET: fake-discord-client-secret
+  DISCORD_BOT_TOKEN: MTEwMDAwMDAwMDAwMDAwMDAwMQ.fake.bot-token
+  DISCORD_API_URL: http://fake-apis:18081/discord/api/v10
+  DISCORD_AUTHORIZE_URL: http://127.0.0.1:18081/discord/oauth2/authorize
+  BASAL_MINI_URL: http://fake-apis:18081/basal/mini
+  BASAL_PICO_URL: http://fake-apis:18081/basal/pico
+
+services:
+  db:
+    build:
+      context: .
+      dockerfile: docker/db/Dockerfile
+    environment:
+      POSTGRES_DB: test_app
+      POSTGRES_USER: test_app
+      POSTGRES_PASSWORD: test_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U test_app -d test_app"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    networks:
+      - test-network
+
+  fake-apis:
+    image: node:22-alpine
+    command: ["node", "/app/tests/e2e/fake-server.mjs"]
+    environment:
+      PORT: "18081"
+    ports:
+      - "127.0.0.1:18081:18081"
+    volumes:
+      - .:/app:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:18081/health || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    networks:
+      - test-network
+
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    command: ["sh", "-c", "composer dump-autoload --quiet && php bin/migrate.php && php tests/e2e/seed.php"]
+    environment: *test-env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    networks:
+      - test-network
+
+  php:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    environment: *test-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      fake-apis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - .:/app
+    networks:
+      - test-network
+
+  server:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+    ports:
+      - "127.0.0.1:18080:80"
+    depends_on:
+      php:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/css/style.css || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - .:/app:ro
+    networks:
+      - test-network
+
+networks:
+  test-network:

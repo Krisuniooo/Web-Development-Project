@@ -40,6 +40,12 @@ final class DiscordClient
         return getenv('DISCORD_API_URL') ?: self::API_URL;
     }
 
+    /** The OAuth2 authorize address: Discord's own, or a fake one for E2E tests from DISCORD_AUTHORIZE_URL. */
+    public static function authorizeUrl(): string
+    {
+        return getenv('DISCORD_AUTHORIZE_URL') ?: self::AUTHORIZE_URL;
+    }
+
     /** Up to 20 digits, like every Discord id, so it is safe in an address. */
     public static function isId(mixed $id): bool
     {

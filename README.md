@@ -122,13 +122,20 @@ docker compose exec -T php php bin/export-feedback.php pl --model=basal-mini
 docker compose exec -T php php bin/export-feedback.php en --format=jsonl
 ```
 
-### Testy jednostkowe i CI
+### Testy jednostkowe, E2E i CI
 ```shell
+# testy jednostkowe (bez bazy i sieci)
 docker compose exec -T php php bin/test.php
 # wybrane testy po fragmencie nazwy
 docker compose exec -T php php bin/test.php Moderator
+
+# przeglądarkowe testy E2E i kontrola 320 px na osobnym stosie Docker (nie rusza .env ani pg-data)
+npm --prefix tests/e2e ci --no-audit --no-fund
+docker compose -p chatwarden-test -f docker-compose.test.yaml up -d --build --wait
+node tests/e2e/run.mjs
+docker compose -p chatwarden-test -f docker-compose.test.yaml down -v
 ```
-Testy jednostkowe w `tests/*Test.php` działają bez zewnętrznych zależności, bazy i sieci; GitHub Actions (`.github/workflows/ci.yml`) uruchamia lint wszystkich plików PHP i `php bin/test.php` przy każdym pushu.
+Testy jednostkowe w `tests/*Test.php` działają bez zewnętrznych zależności, bazy i sieci. Testy przeglądarkowe w `tests/e2e/run.mjs` uruchamiają headless Chrome/Edge (`playwright-core`) przeciwko izolowanemu stosowi `docker-compose.test.yaml` z lekkim serwerem atrapowym `tests/e2e/fake-server.mjs` (Discord OAuth/REST + `basal-serve`). GitHub Actions (`.github/workflows/ci.yml`) przy każdym pushu i PR uruchamia lint PHP, `php bin/test.php` oraz pełną paczkę E2E (w tym weryfikację braku poziomego przewijania przy 320 px w EN i PL).
 
 ### Ręczne uruchomienie czyszczenia (cron)
 ```shell
