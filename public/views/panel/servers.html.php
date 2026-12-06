@@ -1,6 +1,12 @@
 <?php $stylesheets[] = '/css/panel/servers.css'; ?>
 
 <p class="panel-content--description"><?= $t('servers.lead') ?></p>
+<?php if ($platformUnreachable): ?>
+    <p class="panel-error" role="alert">
+        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+        <?= sprintf($t('access.platform_unreachable_banner'), $e($currentPlatformName)) ?>
+    </p>
+<?php endif; ?>
 <?php include __DIR__ . '/../components/panel-notice.html.php'; ?>
 
 <section class="servers" aria-labelledby="servers-title">

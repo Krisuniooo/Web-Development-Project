@@ -15,6 +15,8 @@ abstract class AppController
     private const CSRF_BYTES = 32;
 
     private ?Lang $lang = null;
+    // why loggedInUser() ended an existing session during this request ('expired' or 'revoked'), for /login?error=
+    private ?string $sessionEndedReason = null;
 
     protected function lang(): Lang
     {
@@ -79,6 +81,8 @@ abstract class AppController
         $isIdle = is_int($lastActivity) && $lastActivity < time() - (int) ini_get('session.gc_maxlifetime');
 
         if ($isIdle || (is_int($expiresAt) && $expiresAt <= time())) {
+            $reason = $_SESSION['sessionEndedReason'] ?? null;
+            $this->sessionEndedReason = $reason === 'revoked' ? 'revoked' : 'expired';
             $this->endSession();
 
             return null;
@@ -96,7 +100,8 @@ abstract class AppController
     }
 
     /**
-     * The logged-in user; anyone else is sent to the login page.
+     * The logged-in user; anyone else is sent to the login page (with ?error=expired or ?error=revoked when an
+     * existing session ended rather than a first-time visit).
      *
      * @return array{platform: string, id: string, name: string, avatarUrl: ?string}
      */
@@ -105,7 +110,7 @@ abstract class AppController
         $user = $this->loggedInUser();
 
         if ($user === null) {
-            $this->redirect('/login');
+            $this->redirect($this->sessionEndedReason !== null ? '/login?error=' . $this->sessionEndedReason : '/login');
         }
 
         return $user;

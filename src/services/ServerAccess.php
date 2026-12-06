@@ -25,12 +25,24 @@ final class ServerAccess
     // how long the channels and the roles from Discord are used before asking again: 2 times a minute of the 10 Discord allows
     private const DISCORD_LIST_SECONDS = 30;
 
+    // why the last platform access check failed when it did not simply return "no permission"
+    public const FAILURE_UNREACHABLE = 'unreachable';
+    public const FAILURE_REVOKED = 'revoked';
+
+    private ?string $lastFailure = null;
+
     /**
      * @param Closure(): PDO $database the request's connection, opened when first needed
      * @param (Closure(array{platform: string, id: string}, string): bool)|null $checkAccess asks the platform whether the user may manage the server
      */
     public function __construct(private Closure $database, private ?Closure $checkAccess = null)
     {
+    }
+
+    /** Why the last access check failed (FAILURE_UNREACHABLE or FAILURE_REVOKED), or null when it answered cleanly. */
+    public function lastFailure(): ?string
+    {
+        return $this->lastFailure;
     }
 
     /** @return list<array{id: string, name: string, iconUrl: ?string}> the servers the user could manage at login */
@@ -197,6 +209,7 @@ final class ServerAccess
      */
     private function canStillManage(array $user, string $serverId, bool $fresh = false): bool
     {
+        $this->lastFailure = null;
         $userId = $user['id'];
         $saved = $_SESSION['accessCheck'] ?? null;
 
@@ -222,9 +235,13 @@ final class ServerAccess
             // without an answer nobody gets in, but the server stays on the list for when the platform answers again
             error_log('Panel could not check the access to a server: ' . strtok($exception->getMessage(), "\n"));
 
-            // a user's token Twitch no longer takes cannot answer later either, so the next page asks to log in again
+            // a user's token Twitch no longer takes cannot answer later either, so end the login and tell the user why
             if ($user['platform'] === 'twitch' && TwitchClient::isUnauthorized($exception)) {
+                $this->lastFailure = self::FAILURE_REVOKED;
                 $_SESSION['expiresAt'] = time();
+                $_SESSION['sessionEndedReason'] = 'revoked';
+            } else {
+                $this->lastFailure = self::FAILURE_UNREACHABLE;
             }
 
             return false;

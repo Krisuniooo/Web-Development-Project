@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Moderation\MessageClassifier;
+use App\Service\ServerAccess;
 use RuntimeException;
 
 /** The test box of the panel: the page's script asks whether the model works and what it says about a message. */
@@ -59,6 +60,19 @@ final class MessageCheckController extends AbstractPanelController
 
         // the same rule as the sections: a chosen server that still has the bot and that the user may still manage
         if ($this->access()->managedServer($user) === null) {
+            $failure = $this->access()->lastFailure();
+
+            if ($failure === ServerAccess::FAILURE_REVOKED) {
+                $this->endSession();
+                $this->json(['error' => $lang->text('check.error.login')], 401);
+                return;
+            }
+
+            if ($failure === ServerAccess::FAILURE_UNREACHABLE) {
+                $this->json(['error' => $lang->text('check.error.platform')], 503);
+                return;
+            }
+
             $this->json(['error' => $lang->text('check.error.server')], 403);
             return;
         }

@@ -155,6 +155,8 @@ final class DefaultController extends AppController
             'cancelled' => 'login.error.cancelled',
             'failed' => 'login.error.failed',
             'not_configured' => 'login.error.not_configured',
+            'expired' => 'login.error.expired',
+            'revoked' => 'login.error.revoked',
         ];
         $error = $_GET['error'] ?? null;
 

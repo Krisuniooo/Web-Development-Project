@@ -45,6 +45,7 @@ final class ServerAccessTest extends TestCase
 
             // viewing would trust the cache, but a fresh check asks the platform and immediately revokes access
             $this->assertSame(null, $access->confirmedServer(self::USER, '200', fresh: true));
+            $this->assertSame(null, $access->lastFailure());
             $this->assertSame(1, $calls);
             $this->assertSame([], $_SESSION['servers']);
         });
@@ -93,12 +94,23 @@ final class ServerAccessTest extends TestCase
     {
         self::withSession(['servers' => [self::SERVER]], function (): void {
             self::withoutErrorLog(function (): void {
-                $access = self::access(static function (): bool {
-                    throw new RuntimeException('Platform unreachable', 503);
+                $shouldFail = true;
+                $access = self::access(static function () use (&$shouldFail): bool {
+                    if ($shouldFail) {
+                        throw new RuntimeException('Platform unreachable', 503);
+                    }
+
+                    return true;
                 });
 
                 $this->assertSame(null, $access->confirmedServer(self::USER, '200', fresh: true));
+                $this->assertSame(ServerAccess::FAILURE_UNREACHABLE, $access->lastFailure());
                 $this->assertSame([self::SERVER], $_SESSION['servers']);
+
+                // a later successful check clears lastFailure()
+                $shouldFail = false;
+                $this->assertSame(['id' => '200', 'name' => 'Guild'], $access->confirmedServer(self::USER, '200', fresh: true));
+                $this->assertSame(null, $access->lastFailure());
             });
         });
     }
@@ -112,6 +124,8 @@ final class ServerAccessTest extends TestCase
                 });
 
                 $this->assertSame(null, $access->confirmedServer(['platform' => 'twitch', 'id' => '100'], '200', fresh: true));
+                $this->assertSame(ServerAccess::FAILURE_REVOKED, $access->lastFailure());
+                $this->assertSame('revoked', $_SESSION['sessionEndedReason'] ?? null);
                 $this->assertSame(true, is_int($_SESSION['expiresAt'] ?? null) && $_SESSION['expiresAt'] <= time());
             });
         });

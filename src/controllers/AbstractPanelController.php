@@ -50,10 +50,27 @@ abstract class AbstractPanelController extends AppController
         $managedServer = $this->access()->managedServer($user);
 
         if ($managedServer === null) {
-            $this->redirect('/app/servers');
+            $this->redirectAfterAccessFailure();
         }
 
         return [$user, $managedServer];
+    }
+
+    /** Sends the user to /login?error=revoked if their token was rejected, or to /app/servers with an outage notice. */
+    protected function redirectAfterAccessFailure(): never
+    {
+        $failure = $this->access()->lastFailure();
+
+        if ($failure === ServerAccess::FAILURE_REVOKED) {
+            $this->endSession();
+            $this->redirect('/login?error=revoked');
+        }
+
+        if ($failure === ServerAccess::FAILURE_UNREACHABLE) {
+            $_SESSION['notice'] = ['text' => 'access.platform_unreachable', 'isError' => true];
+        }
+
+        $this->redirect('/app/servers');
     }
 
     /** One database connection for the whole request, opened when first needed. */

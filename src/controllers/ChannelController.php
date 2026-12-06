@@ -417,7 +417,7 @@ final class ChannelController extends AbstractPanelController
         $managedServer = $this->access()->managedServer($user, fresh: true);
 
         if ($managedServer === null) {
-            $this->redirect('/app/servers');
+            $this->redirectAfterAccessFailure();
         }
 
         return [$user, $managedServer];

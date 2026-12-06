@@ -18,6 +18,7 @@ use App\Repository\ChannelRepository;
 use App\Repository\ModerationEventRepository;
 use App\Repository\ServerRepository;
 use App\Repository\ServiceStatusRepository;
+use App\Service\ServerAccess;
 use RuntimeException;
 use Throwable;
 
@@ -58,12 +59,27 @@ final class PanelController extends AbstractPanelController
     {
         $user = $this->requireLogin();
         $managedServer = $this->access()->managedServer($user);
+        $accessFailure = $this->access()->lastFailure();
+
+        if ($accessFailure === ServerAccess::FAILURE_REVOKED) {
+            $this->endSession();
+            $this->redirect('/login?error=revoked');
+        }
+
+        $platformUnreachable = $accessFailure === ServerAccess::FAILURE_UNREACHABLE;
+
+        // avoid showing both the inline banner on /app/servers and a duplicate toast from the redirect
+        if ($platformUnreachable && ($_SESSION['notice']['text'] ?? null) === 'access.platform_unreachable') {
+            unset($_SESSION['notice']);
+        }
+
         // read after the check above, which takes a server the user can no longer manage off the list
         $servers = $this->access()->servers();
         $idsWithBot = $this->access()->idsWithBot($user['platform'], array_column($servers, 'id'));
 
         $this->renderSection('servers', $user, $managedServer, [
             'servers' => $this->serverCards($user, $servers, $idsWithBot, $managedServer),
+            'platformUnreachable' => $platformUnreachable,
             // logging in again reads the list anew
             'refreshPath' => $this->platform($user['platform'])['authPath'],
         ]);
@@ -114,7 +130,15 @@ final class PanelController extends AbstractPanelController
             && $this->access()->confirmedServer($user, $user['id']) !== null;
 
         if (!$canConnect) {
-            $_SESSION['notice'] = ['text' => 'servers.connect_error', 'isError' => true];
+            if ($this->access()->lastFailure() === ServerAccess::FAILURE_REVOKED) {
+                $this->endSession();
+                $this->redirect('/login?error=revoked');
+            }
+
+            $notice = $this->access()->lastFailure() === ServerAccess::FAILURE_UNREACHABLE
+                ? 'access.platform_unreachable'
+                : 'servers.connect_error';
+            $_SESSION['notice'] = ['text' => $notice, 'isError' => true];
             $this->redirect('/app/servers');
         }
 
@@ -186,7 +210,15 @@ final class PanelController extends AbstractPanelController
         }
 
         if (!$isConnected) {
-            $_SESSION['notice'] = ['text' => 'servers.connect_error', 'isError' => true];
+            if ($this->access()->lastFailure() === ServerAccess::FAILURE_REVOKED) {
+                $this->endSession();
+                $this->redirect('/login?error=revoked');
+            }
+
+            $notice = $this->access()->lastFailure() === ServerAccess::FAILURE_UNREACHABLE
+                ? 'access.platform_unreachable'
+                : 'servers.connect_error';
+            $_SESSION['notice'] = ['text' => $notice, 'isError' => true];
             $this->redirect('/app/servers');
         }
 
