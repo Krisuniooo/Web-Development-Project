@@ -12,6 +12,7 @@ use App\Secrets;
 use App\Twitch\BotToken;
 use App\Twitch\TwitchBotClient;
 use App\Twitch\TwitchClient;
+use ReflectionClass;
 use RuntimeException;
 
 /** Pure logic of moderation action selection and timeout request builders on Discord and Twitch. */
@@ -123,8 +124,9 @@ final class ModeratorTest extends TestCase
 
     public function testTwitchTimeoutRequestRejectsInvalidIds(): void
     {
+        // Database is never connected here (invalid IDs are rejected before reading the token); avoid requiring .env in CI
         $token = new BotToken(
-            new Database(),
+            (new ReflectionClass(Database::class))->newInstanceWithoutConstructor(),
             new TwitchClient('id', 'secret', 'https://app.example/cb', 'https://id.example/oauth2', 'https://api.example/helix'),
             new Secrets(base64_encode(str_repeat('k', 32))),
         );
