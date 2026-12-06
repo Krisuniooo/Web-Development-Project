@@ -102,6 +102,18 @@
   }
 }
 
+@media (max-width: 30rem) {
+  .panel-content {
+    padding: var(--space-3) var(--space-2);
+  }
+  .panel-notice {
+    right: var(--space-2);
+    bottom: var(--space-2);
+    left: var(--space-2);
+    max-width: none;
+  }
+}
+
 /* the styles the sections share: the channel cards, the buttons, the error and text only for screen readers */
 
 /* the cards side by side, one under the other when there is no room;
@@ -488,6 +500,7 @@
 /* a narrow card, as on a phone: less space around, the action buttons across the card */
 @container (max-width: 26rem) {
   .panel-card--head {
+    gap: var(--space-1);
     padding: var(--space-2);
   }
   .panel-card--body {
@@ -501,5 +514,15 @@
   }
   .panel-card--actions > * {
     flex: 1;
+  }
+}
+
+/* on very narrow cards (320 px phones), let head action buttons wrap below the name so the name stays readable */
+@container (max-width: 22rem) {
+  .panel-card--head {
+    flex-wrap: wrap;
+  }
+  .panel-card--identity {
+    flex: 1 1 8rem;
   }
 }

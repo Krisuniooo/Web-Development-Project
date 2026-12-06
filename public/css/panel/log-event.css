@@ -128,3 +128,21 @@ a.log-event--name:focus-visible {
   color: var(--color-muted);
   font-size: var(--font-size-xs);
 }
+
+@media (max-width: 30rem) {
+  .log-event--head {
+    padding: var(--space-2) var(--space-2) 0;
+  }
+  .log-event--author {
+    margin: var(--space-2) var(--space-2) 0;
+  }
+  .log-event--history {
+    flex-basis: 100%;
+    text-align: left;
+  }
+  .log-event--text,
+  .log-event .logs-event--details,
+  .log-event--footer {
+    padding: var(--space-2);
+  }
+}

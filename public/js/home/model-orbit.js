@@ -11,6 +11,8 @@
     const ANGLE_STEP = TAU / modelScene.length;
     const ANGLE_PER_MS = TAU / FULL_TURN_MS;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    // matches @media (max-width: 480px) in models.css where the orbit stacks cleanly without overlap
+    const narrowViewport = window.matchMedia("(max-width: 480px)");
 
     let radius = MAX_RADIUS;
     let rotation = 0;
@@ -19,6 +21,13 @@
     let isVisible = false;
 
     const setRotation = (rotation) => {
+        if (narrowViewport.matches) {
+            for (let idx = 0; idx < modelScene.length; idx++) {
+                modelScene[idx].style.transform = "";
+            }
+            return;
+        }
+
         for (let idx = 0; idx < modelScene.length; idx++) {
             const angle = rotation + idx * ANGLE_STEP;
             const x = Math.cos(angle) * radius;
@@ -30,12 +39,19 @@
 
     // keep whole items inside the display, whatever its current size
     const updateRadius = () => {
+        if (narrowViewport.matches) {
+            stop();
+            setRotation(rotation);
+            return;
+        }
+
         const item = modelScene[0];
         const itemHalf = Math.max(item.offsetWidth, item.offsetHeight) / 2;
         const displayHalf = Math.min(display.clientWidth, display.clientHeight) / 2;
 
         radius = Math.max(0, Math.min(MAX_RADIUS, displayHalf - itemHalf));
         setRotation(rotation);
+        start();
     };
 
     const animate = (time) => {
@@ -49,7 +65,7 @@
     };
 
     const start = () => {
-        if (frameId !== null || !isVisible || reducedMotion.matches) return;
+        if (frameId !== null || !isVisible || reducedMotion.matches || narrowViewport.matches) return;
         lastTime = null;
         frameId = requestAnimationFrame(animate);
     };
@@ -76,6 +92,7 @@
     reducedMotion.addEventListener("change", () => {
         reducedMotion.matches ? stop() : start();
     });
+    narrowViewport.addEventListener("change", updateRadius);
 
     updateRadius();
 })();

@@ -92,3 +92,10 @@
     width: 13rem;
   }
 }
+
+/* a narrow card, as on a 320 px phone: compact save button so the select keeps room */
+@container (max-width: 24rem) {
+  .channels-setting--control .panel-button {
+    padding: 0 var(--space-2);
+  }
+}

@@ -50,3 +50,9 @@
 .legal-list li + li {
   margin-top: var(--space-0);
 }
+
+@media (max-width: 30rem) {
+  .legal {
+    padding-inline: var(--space-2);
+  }
+}

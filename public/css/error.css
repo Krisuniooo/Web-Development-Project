@@ -1,0 +1,51 @@
+/* centered error card for 403, 404, and 500 pages matching login.css */
+.error-page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: var(--space-3) var(--space-2);
+}
+
+.error-box {
+  width: min(100%, 26rem);
+  padding: var(--space-4) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  text-align: center;
+}
+
+.error-code {
+  margin: 0;
+  color: var(--color-accent);
+  font-size: clamp(2.5rem, 10vw, 4rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.error-text {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.error-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-background);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.2s;
+}
+.error-back:hover {
+  background: var(--color-accent-strong);
+}
+.error-back:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 3px;
+}

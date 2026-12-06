@@ -681,11 +681,27 @@
   font-weight: 700;
 }
 
-/* on a narrow screen the rule moves to its own line under the name, so the name keeps its room */
+/* on a narrow screen stack status pills under labels, tighten chart ticks and move the author rule below the name */
 @media (max-width: 30rem) {
+  .overview-card,
+  .overview-list,
   .overview-chart,
   .overview-rules {
     padding: var(--space-2);
+  }
+  .overview-service {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    align-items: start;
+    gap: 0.375rem var(--space-2);
+  }
+  .overview-pill {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .overview-service--hint {
+    grid-column: 1 / -1;
+    padding-left: 0;
   }
   .overview-chart--grid {
     grid-template-columns: 1.75rem minmax(0, 1fr);
@@ -693,21 +709,22 @@
   }
   .overview-chart--bars,
   .overview-chart--xaxis {
-    gap: 0.375rem;
+    gap: 2px;
   }
   .overview-chart.is-dense .overview-chart--bars {
     gap: 2px;
   }
   .overview-chart--xaxis {
     margin-left: calc(1.75rem + var(--space-1));
-    font-size: 0.75rem;
+    font-size: 0.625rem;
   }
   .overview-author {
     flex-wrap: wrap;
+    gap: var(--space-1);
   }
   .overview-author--rule {
     order: 1;
     /* in line with the name: past the place, the initials and the two gaps */
-    margin-left: calc(1.25rem + 2.25rem + 2 * var(--space-2));
+    margin-left: calc(1.25rem + 2.25rem + 2 * var(--space-1));
   }
 }

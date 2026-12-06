@@ -176,7 +176,7 @@
 /* the rest, under the line and level with the author */
 .logs-event--details {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
   gap: var(--space-1) var(--space-3);
   margin: 0;
   padding: var(--space-1) var(--space-3) var(--space-2) calc(var(--space-3) + 1.75rem + var(--space-2));
@@ -342,5 +342,28 @@
   }
   .logs-event--footer {
     padding: 0 var(--space-2) var(--space-2) calc(var(--space-2) + 1.75rem + var(--space-1));
+  }
+}
+
+/* on very narrow phones drop the left indent so opened event details and buttons use the full width */
+@container (max-width: 22rem) {
+  .logs-event--details {
+    padding: var(--space-1) var(--space-2) var(--space-2);
+  }
+  .logs-event--footer {
+    padding: 0 var(--space-2) var(--space-2);
+  }
+}
+
+@media (max-width: 30rem) {
+  .logs-filter {
+    max-width: none;
+  }
+  .logs-filters--buttons {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .logs-filters--buttons .panel-button {
+    flex: 1 1 auto;
   }
 }

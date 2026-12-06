@@ -389,3 +389,11 @@
     font-size: var(--font-size-xs);
   }
 }
+
+/* on 320 px phones stack the level label above its icon badge so 3 columns fit with room to spare */
+@container (max-width: 24rem) {
+  .message-check--table .message-check--level {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+}
