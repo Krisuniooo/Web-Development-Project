@@ -13,10 +13,18 @@
             <ul class="available-platforms">
                 <?php foreach ($platforms as $platform): ?>
                     <li>
-                        <a href="<?= $e($platform['loginPath'] ?? '#') ?>" class="available-platform <?= $e($platform['slug']) ?>">
-                            <img src="/assets/icons/<?= $e($platform['slug']) ?>.svg" alt="<?= $e($platform['name']) ?>" class="available-platform--img" width="16" height="16" />
-                            <div aria-hidden="true"><?= $e($platform['name']) ?></div>
-                        </a>
+                        <?php if (isset($platform['loginPath'])): ?>
+                            <a href="<?= $e($platform['loginPath']) ?>" class="available-platform <?= $e($platform['slug']) ?>">
+                                <img src="/assets/icons/<?= $e($platform['slug']) ?>.svg" alt="<?= $e($platform['name']) ?>" class="available-platform--img" width="16" height="16" />
+                                <div aria-hidden="true"><?= $e($platform['name']) ?></div>
+                            </a>
+                        <?php else: ?>
+                            <?php $comingSoon = sprintf($t('header.coming_soon'), $e($platform['name'])); ?>
+                            <span class="available-platform is-unavailable <?= $e($platform['slug']) ?>" aria-disabled="true" title="<?= $comingSoon ?>">
+                                <img src="/assets/icons/<?= $e($platform['slug']) ?>.svg" alt="<?= $comingSoon ?>" class="available-platform--img" width="16" height="16" />
+                                <div aria-hidden="true"><?= $e($platform['name']) ?></div>
+                            </span>
+                        <?php endif; ?>
                     </li>
                 <?php endforeach; ?>
             </ul>

@@ -25,6 +25,7 @@ return [
 
     "header.manage" => "Zarządzaj $appName",
     "header.manage_on" => "Zarządzaj $appName na",
+    "header.coming_soon" => "%s — wkrótce",
     "theme.to_light" => "Włącz jasny motyw",
     "theme.to_dark" => "Włącz ciemny motyw",
     "panel.back_home" => "Strona główna",

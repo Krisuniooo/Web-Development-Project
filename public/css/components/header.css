@@ -68,8 +68,13 @@
   font-weight: 500;
   text-decoration: none;
 }
-.available-platform:hover {
+.available-platform:not(.is-unavailable):hover {
   background: var(--color-surface-raised);
+}
+.available-platform.is-unavailable {
+  opacity: 0.4;
+  cursor: not-allowed;
+  user-select: none;
 }
 .available-platform--img {
   display: block;
