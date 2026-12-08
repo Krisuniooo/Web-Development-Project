@@ -171,6 +171,58 @@ final class SmtpClient
         }
     }
 
+    /**
+     * Cached reachability probe for public health pages like /status, so repeated reloads do not
+     * hammer the SMTP server or stall for 2 s per request when mail is down.
+     *
+     * @param (callable(): bool)|null $probe optional probe override for unit testing
+     */
+    public function isReachableCached(
+        int $ttlSeconds = 60,
+        int $timeoutSeconds = 2,
+        ?string $cacheDir = null,
+        ?callable $probe = null,
+        ?int $now = null,
+    ): bool {
+        $ttl = max(1, $ttlSeconds);
+        $time = $now ?? time();
+        $dir = rtrim($cacheDir ?? sys_get_temp_dir(), '/\\');
+        $key = hash('sha256', strtolower($this->host) . ':' . $this->port . ':' . $this->encryption);
+        $path = $dir . DIRECTORY_SEPARATOR . 'chatwarden-smtp-health-' . $key . '.json';
+
+        if (is_file($path)) {
+            $raw = @file_get_contents($path);
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+
+            if (
+                is_array($decoded)
+                && is_int($decoded['checkedAt'] ?? null)
+                && is_bool($decoded['ok'] ?? null)
+                && ($time - $decoded['checkedAt']) >= 0
+                && ($time - $decoded['checkedAt']) < $ttl
+            ) {
+                return $decoded['ok'];
+            }
+        }
+
+        $ok = $probe !== null ? (bool) $probe() : $this->isReachable($timeoutSeconds);
+        $payload = json_encode(['checkedAt' => $time, 'ok' => $ok]);
+
+        if (is_string($payload) && is_dir($dir) && is_writable($dir)) {
+            $tmp = $path . '.' . bin2hex(random_bytes(6)) . '.tmp';
+
+            if (@file_put_contents($tmp, $payload, LOCK_EX) !== false) {
+                @chmod($tmp, 0600);
+
+                if (!@rename($tmp, $path)) {
+                    @unlink($tmp);
+                }
+            }
+        }
+
+        return $ok;
+    }
+
     /** Sends one email over SMTP; throws RuntimeException on connection, TLS, auth or delivery failure. */
     public function send(string $to, string $subject, string $textBody, string $htmlBody): void
     {

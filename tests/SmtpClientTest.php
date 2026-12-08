@@ -98,4 +98,45 @@ final class SmtpClientTest extends TestCase
         $this->assertSame('127.0.0.1:1', $client->endpoint());
         $this->assertSame(false, $client->isReachable(1));
     }
+
+    public function testReachabilityCacheReusesRecentProbeAndRefreshesAfterTtl(): void
+    {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cw-smtp-cache-' . bin2hex(random_bytes(6));
+        mkdir($dir, 0750, true);
+
+        try {
+            $client = new SmtpClient('smtp.example.com', 587, 'noreply@chatwarden.example', 'ChatWarden', '', '', 'starttls');
+            $calls = 0;
+            $nextResult = true;
+            $probe = static function () use (&$calls, &$nextResult): bool {
+                $calls++;
+
+                return $nextResult;
+            };
+
+            // Initial probe runs and caches true at t=1000
+            $this->assertSame(true, $client->isReachableCached(60, 2, $dir, $probe, 1000));
+            $this->assertSame(1, $calls);
+
+            // Second call 30 s later uses cached value without calling probe again
+            $nextResult = false;
+            $this->assertSame(true, $client->isReachableCached(60, 2, $dir, $probe, 1030));
+            $this->assertSame(1, $calls);
+
+            // Call after TTL (t=1060) re-probes and caches false
+            $this->assertSame(false, $client->isReachableCached(60, 2, $dir, $probe, 1060));
+            $this->assertSame(2, $calls);
+
+            // Different endpoint gets its own independent cache key
+            $other = new SmtpClient('mailpit', 1025, 'noreply@chatwarden.example', 'ChatWarden');
+            $nextResult = true;
+            $this->assertSame(true, $other->isReachableCached(60, 2, $dir, $probe, 1060));
+            $this->assertSame(3, $calls);
+        } finally {
+            foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($dir);
+        }
+    }
 }

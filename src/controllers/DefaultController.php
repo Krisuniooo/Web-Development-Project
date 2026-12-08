@@ -295,7 +295,8 @@ final class DefaultController extends AppController
 
         if (SmtpClient::isConfigured()) {
             try {
-                $isMailReady = SmtpClient::fromEnvironment()->isReachable(2);
+                // cache for 60 s so repeated public /status visits do not flood the SMTP server
+                $isMailReady = SmtpClient::fromEnvironment()->isReachableCached(60, 2);
             } catch (RuntimeException) {
                 $isMailReady = false;
             }
