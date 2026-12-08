@@ -189,4 +189,26 @@ final class SmtpClientTest extends TestCase
             $this->assertSame($payload, $received);
         }
     }
+
+    public function testReadReplyFromAcceptsTextlessRepliesAndCapsContinuationLines(): void
+    {
+        $textless = fopen('php://memory', 'r+');
+        fwrite($textless, "250\r\n");
+        rewind($textless);
+        $this->assertSame([250, '250'], SmtpClient::readReplyFrom($textless));
+        fclose($textless);
+
+        $multi = fopen('php://memory', 'r+');
+        fwrite($multi, "250-mail.example.com\r\n250-STARTTLS\r\n250\r\n");
+        rewind($multi);
+        $this->assertSame([250, '250-mail.example.com | 250-STARTTLS | 250'], SmtpClient::readReplyFrom($multi));
+        fclose($multi);
+
+        // Excessively long continuation replies are rejected instead of exhausting memory
+        $flood = fopen('php://memory', 'r+');
+        fwrite($flood, str_repeat("250-line\r\n", 120) . "250 ok\r\n");
+        rewind($flood);
+        $this->assertThrows(RuntimeException::class, static fn() => SmtpClient::readReplyFrom($flood));
+        fclose($flood);
+    }
 }

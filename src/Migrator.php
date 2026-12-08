@@ -48,7 +48,10 @@ final class Migrator
 
             return $pending;
         } finally {
-            $this->pdo->query('SELECT pg_advisory_unlock(' . self::LOCK_KEY . ')');
+            try {
+                $this->pdo->query('SELECT pg_advisory_unlock(' . self::LOCK_KEY . ')');
+            } catch (Throwable) {
+            }
         }
     }
 
@@ -117,19 +120,28 @@ final class Migrator
         $isFromSchemaFile = $this->hasTable('servers');
 
         $this->pdo->beginTransaction();
-        $this->pdo->exec(
-            'CREATE TABLE schema_migrations (
-                name TEXT PRIMARY KEY,
-                applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
-            )',
-        );
 
-        if ($isFromSchemaFile) {
-            $this->record(self::FIRST);
-            $log('The database was made from schema.sql, so ' . self::FIRST . ' is recorded without running');
+        try {
+            $this->pdo->exec(
+                'CREATE TABLE schema_migrations (
+                    name TEXT PRIMARY KEY,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                )',
+            );
+
+            if ($isFromSchemaFile) {
+                $this->record(self::FIRST);
+                $log('The database was made from schema.sql, so ' . self::FIRST . ' is recorded without running');
+            }
+
+            $this->pdo->commit();
+        } catch (Throwable $error) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            throw $error;
         }
-
-        $this->pdo->commit();
     }
 
     private function apply(string $name): void
@@ -147,7 +159,9 @@ final class Migrator
             $this->record($name);
             $this->pdo->commit();
         } catch (Throwable $error) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
 
             throw new RuntimeException("The migration $name failed: " . $error->getMessage(), 0, $error);
         }

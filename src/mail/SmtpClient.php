@@ -20,6 +20,8 @@ final class SmtpClient
     public const ENCRYPTIONS = ['none', 'starttls', 'smtps'];
     private const TIMEOUT_SECONDS = 10;
     private const MAX_EMAIL_LENGTH = 254;
+    private const MAX_REPLY_LINES = 100;
+    private const TLS_CRYPTO_METHODS = STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT;
 
     public function __construct(
         private string $host,
@@ -140,8 +142,8 @@ final class SmtpClient
     }
 
     /**
-     * Checks whether the SMTP server accepts connections and responds with a 220 greeting,
-     * then closes cleanly with QUIT without sending any message.
+     * Checks whether the SMTP server accepts connections, responds with a 220 greeting, and completes
+     * TLS negotiation when STARTTLS or SMTPS is configured, then closes cleanly with QUIT.
      */
     public function isReachable(int $timeoutSeconds = 2): bool
     {
@@ -151,6 +153,7 @@ final class SmtpClient
             'ssl' => [
                 'verify_peer' => true,
                 'verify_peer_name' => true,
+                'crypto_method' => self::TLS_CRYPTO_METHODS,
             ],
         ]);
 
@@ -164,6 +167,16 @@ final class SmtpClient
 
         try {
             $this->expect($socket, [220]);
+
+            if ($this->encryption === 'starttls') {
+                $this->command($socket, 'EHLO ' . $this->ehloHost(), [250]);
+                $this->command($socket, 'STARTTLS', [220]);
+
+                if (@stream_socket_enable_crypto($socket, true, self::TLS_CRYPTO_METHODS) !== true) {
+                    return false;
+                }
+            }
+
             $this->write($socket, "QUIT\r\n");
 
             try {
@@ -211,6 +224,7 @@ final class SmtpClient
             'ssl' => [
                 'verify_peer' => true,
                 'verify_peer_name' => true,
+                'crypto_method' => self::TLS_CRYPTO_METHODS,
             ],
         ]);
 
@@ -230,7 +244,7 @@ final class SmtpClient
             if ($this->encryption === 'starttls') {
                 $this->command($socket, 'STARTTLS', [220]);
 
-                if (@stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT) !== true) {
+                if (@stream_socket_enable_crypto($socket, true, self::TLS_CRYPTO_METHODS) !== true) {
                     throw new RuntimeException('SMTP STARTTLS negotiation failed');
                 }
 
@@ -341,17 +355,22 @@ final class SmtpClient
     }
 
     /**
-     * Reads a single-line or multi-line SMTP reply (e.g. "250-..." lines followed by "250 ...").
+     * Reads a single-line or multi-line SMTP reply (e.g. "250-..." lines followed by "250 ..." or textless "250").
+     * Bounded to MAX_REPLY_LINES so a malformed or hostile server cannot exhaust PHP memory.
      *
      * @param resource $socket
      * @return array{int, string}
      */
-    private function readReply($socket): array
+    public static function readReplyFrom($socket): array
     {
         $lines = [];
         $code = 0;
 
         while (true) {
+            if (count($lines) >= self::MAX_REPLY_LINES) {
+                throw new RuntimeException('SMTP reply exceeded maximum line limit');
+            }
+
             $line = fgets($socket, 2048);
 
             if ($line === false) {
@@ -363,18 +382,27 @@ final class SmtpClient
             $trimmed = rtrim($line, "\r\n");
             $lines[] = $trimmed;
 
-            if (preg_match('/^(\d{3})([ -])/', $trimmed, $match) !== 1) {
+            if (preg_match('/^(\d{3})(?:([ -]).*)?$/', $trimmed, $match) !== 1) {
                 throw new RuntimeException('Malformed SMTP reply: ' . $trimmed);
             }
 
             $code = (int) $match[1];
 
-            if ($match[2] === ' ') {
+            if (($match[2] ?? ' ') !== '-') {
                 break;
             }
         }
 
         return [$code, implode(' | ', $lines)];
+    }
+
+    /**
+     * @param resource $socket
+     * @return array{int, string}
+     */
+    private function readReply($socket): array
+    {
+        return self::readReplyFrom($socket);
     }
 
     private static function sanitizeHeader(string $value): string

@@ -48,6 +48,13 @@ final class SettingsCheckTest extends TestCase
 
         $httpsProd = $this->validEnv(['APP_URL' => 'https://chatwarden.example.com']);
         $this->assertSame(SettingsCheck::STATUS_OK, $this->find($httpsProd, 'APP_URL')['status']);
+
+        // Subpaths and embedded userinfo credentials are rejected
+        $subpath = $this->validEnv(['APP_URL' => 'https://chatwarden.example.com/app']);
+        $this->assertSame(SettingsCheck::STATUS_FAIL, $this->find($subpath, 'APP_URL')['status']);
+
+        $withCreds = $this->validEnv(['APP_URL' => 'https://user:pass@chatwarden.example.com']);
+        $this->assertSame(SettingsCheck::STATUS_FAIL, $this->find($withCreds, 'APP_URL')['status']);
     }
 
     public function testDiscordDetectsPublicKeySwapsMismatchedAppIdAndNeverLeaksSecrets(): void
@@ -171,6 +178,36 @@ final class SettingsCheckTest extends TestCase
         ]), 'SMTP / Email');
         $this->assertSame(SettingsCheck::STATUS_WARN, $plainRemote['status']);
         $this->assertSame(false, str_contains($plainRemote['message'], $secret));
+
+        // Remote SMTP with encryption=none warns even without credentials, and warns on .example SMTP_FROM
+        $plainNoAuth = $this->find($this->validEnv([
+            'SMTP_HOST' => 'smtp.example.com',
+            'SMTP_PORT' => '25',
+            'SMTP_FROM' => 'noreply@chatwarden.example',
+            'SMTP_ENCRYPTION' => 'none',
+        ]), 'SMTP / Email');
+        $this->assertSame(SettingsCheck::STATUS_WARN, $plainNoAuth['status']);
+        $this->assertSame(true, str_contains($plainNoAuth['message'], 'encryption') || str_contains($plainNoAuth['message'], 'SMTP_ENCRYPTION'));
+        $this->assertSame(true, str_contains($plainNoAuth['message'], '.example'));
+
+        // Half-set credentials must not mask mailpit-on-HTTPS or trailing whitespace warnings
+        $maskedCheck = $this->find($this->validEnv([
+            'APP_URL' => 'https://chatwarden.example.com',
+            'SMTP_HOST' => 'mailpit',
+            'SMTP_USERNAME' => 'only-user',
+            'SMTP_PASSWORD' => '',
+        ]), 'SMTP / Email');
+        $this->assertSame(SettingsCheck::STATUS_WARN, $maskedCheck['status']);
+        $this->assertSame(true, str_contains($maskedCheck['message'], 'mailpit'));
+
+        // Trailing whitespace in database or SMTP credentials is caught without leaking the secret
+        $wsDb = $this->find($this->validEnv([
+            'DB_PASSWORD' => 'strong-secret-password ',
+            'POSTGRES_PASSWORD' => 'strong-secret-password ',
+        ]), 'Database env');
+        $this->assertSame(SettingsCheck::STATUS_WARN, $wsDb['status']);
+        $this->assertSame(true, str_contains($wsDb['message'], 'whitespace'));
+        $this->assertSame(false, str_contains($wsDb['message'], 'strong-secret-password'));
     }
 
     /** @return array<string, string> */

@@ -82,7 +82,7 @@ if (!$offline) {
 
     echo "\n== Email / SMTP ==\n";
 
-    if (!SmtpClient::isConfigured()) {
+    if (trim((string) ($env['SMTP_HOST'] ?? '')) === '') {
         $print(SettingsCheck::STATUS_OK, 'SMTP', 'Disabled (SMTP_HOST is empty)');
     } else {
         try {
@@ -92,8 +92,8 @@ if (!$offline) {
                 $reachable ? SettingsCheck::STATUS_OK : SettingsCheck::STATUS_WARN,
                 'SMTP',
                 $reachable
-                    ? 'Reachable at ' . $smtp->endpoint() . ' (220 greeting ok)'
-                    : 'Not reachable at ' . $smtp->endpoint() . ' (Mailpit or SMTP server is down; weekly summaries paused)',
+                    ? 'Reachable at ' . $smtp->endpoint() . ' (handshake ok)'
+                    : 'Not reachable at ' . $smtp->endpoint() . ' (SMTP server down or TLS handshake failed; weekly summaries paused)',
             );
         } catch (Throwable $error) {
             $print(SettingsCheck::STATUS_FAIL, 'SMTP', strtok($error->getMessage(), "\n") ?: 'Invalid SMTP configuration');
@@ -133,12 +133,18 @@ if (!$offline) {
                 'Discord bot',
                 $alive ? 'Heartbeat recent (connected)' : 'No recent heartbeat (discord-bot container may be stopped)',
             );
+        } else {
+            $print(SettingsCheck::STATUS_WARN, 'Discord bot', 'Skipped (database unavailable)');
         }
     } else {
         $print(SettingsCheck::STATUS_WARN, 'Discord API', 'Skipped (DISCORD_BOT_TOKEN is empty)');
     }
 
-    if (TwitchClient::isConfigured() && $pdo !== null) {
+    if (!TwitchClient::isConfigured()) {
+        $print(SettingsCheck::STATUS_OK, 'Twitch bot', 'Skipped (Twitch is disabled)');
+    } elseif ($pdo === null) {
+        $print(SettingsCheck::STATUS_WARN, 'Twitch bot', 'Skipped (database unavailable)');
+    } else {
         $account = (new BotAccountRepository($pdo))->find('twitch');
 
         if ($account === null) {
@@ -158,8 +164,6 @@ if (!$offline) {
                 $alive ? 'Heartbeat recent (connected)' : 'No recent heartbeat (twitch-bot container may be stopped)',
             );
         }
-    } else {
-        $print(SettingsCheck::STATUS_OK, 'Twitch bot', 'Skipped (Twitch is disabled)');
     }
 }
 

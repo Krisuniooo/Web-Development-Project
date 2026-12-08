@@ -91,7 +91,7 @@ final class SettingsCheck
             return;
         }
 
-        // catch POSTGRES_* vs DB_* drift in Docker Compose setups
+        // catch POSTGRES_* vs DB_* drift in Docker Compose setups (compare raw values so trailing spaces are caught)
         $pairs = [
             ['POSTGRES_DB', 'DB_NAME'],
             ['POSTGRES_USER', 'DB_USERNAME'],
@@ -100,9 +100,9 @@ final class SettingsCheck
         $mismatches = [];
 
         foreach ($pairs as [$pgKey, $dbKey]) {
-            $pgValue = self::value($env, $pgKey);
+            $pgValue = self::rawValue($env, $pgKey);
 
-            if ($pgValue !== '' && $pgValue !== self::value($env, $dbKey)) {
+            if ($pgValue !== '' && $pgValue !== self::rawValue($env, $dbKey)) {
                 $mismatches[] = "$pgKey != $dbKey";
             }
         }
@@ -112,8 +112,20 @@ final class SettingsCheck
             return;
         }
 
+        $warnings = [];
+
+        foreach (['DB_USERNAME', 'DB_PASSWORD', 'POSTGRES_USER', 'POSTGRES_PASSWORD'] as $key) {
+            if (self::hasEdgeWhitespace($env, $key)) {
+                $warnings[] = "$key has leading or trailing whitespace";
+            }
+        }
+
         if (self::value($env, 'DB_PASSWORD') === 'change-me') {
-            $results[] = self::item(self::STATUS_WARN, 'Database env', 'DB_PASSWORD is still the example placeholder; change it before deploying');
+            $warnings[] = 'DB_PASSWORD is still the example placeholder; change it before deploying';
+        }
+
+        if ($warnings !== []) {
+            $results[] = self::item(self::STATUS_WARN, 'Database env', implode('; ', $warnings));
             return;
         }
 
@@ -136,11 +148,24 @@ final class SettingsCheck
         }
 
         $parts = parse_url($url);
-        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-        $host = strtolower((string) ($parts['host'] ?? ''));
+        $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+        $host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
 
-        if (!is_array($parts) || !in_array($scheme, ['http', 'https'], true) || $host === '' || isset($parts['query']) || isset($parts['fragment'])) {
-            $results[] = self::item(self::STATUS_FAIL, 'APP_URL', 'APP_URL must be a valid http:// or https:// base URL without query or fragment');
+        if (
+            !is_array($parts)
+            || !in_array($scheme, ['http', 'https'], true)
+            || $host === ''
+            || isset($parts['user'])
+            || isset($parts['pass'])
+            || ($parts['path'] ?? '') !== ''
+            || isset($parts['query'])
+            || isset($parts['fragment'])
+        ) {
+            $results[] = self::item(
+                self::STATUS_FAIL,
+                'APP_URL',
+                'APP_URL must be a valid http:// or https:// base URL without credentials, path, query or fragment',
+            );
             return;
         }
 
@@ -326,11 +351,17 @@ final class SettingsCheck
         }
 
         $username = self::value($env, 'SMTP_USERNAME');
-        $password = self::value($env, 'SMTP_PASSWORD');
+        $password = self::rawValue($env, 'SMTP_PASSWORD');
+        $warnings = [];
 
         if (($username === '') !== ($password === '')) {
-            $results[] = self::item(self::STATUS_WARN, 'SMTP / Email', 'SMTP_USERNAME and SMTP_PASSWORD should both be set (or both left empty)');
-            return;
+            $warnings[] = 'SMTP_USERNAME and SMTP_PASSWORD should both be set (or both left empty)';
+        }
+
+        foreach (['SMTP_USERNAME', 'SMTP_PASSWORD'] as $key) {
+            if (self::hasEdgeWhitespace($env, $key)) {
+                $warnings[] = "$key has leading or trailing whitespace";
+            }
         }
 
         $isLocalHost = in_array(strtolower($host), ['mailpit', 'localhost', '127.0.0.1', '::1'], true);
@@ -340,16 +371,19 @@ final class SettingsCheck
         $appIsLocal = in_array($appHost, ['localhost', '127.0.0.1', '::1'], true);
 
         if (strtolower($host) === 'mailpit' && ($appScheme === 'https' || ($appHost !== '' && !$appIsLocal))) {
-            $results[] = self::item(
-                self::STATUS_WARN,
-                'SMTP / Email',
-                'SMTP_HOST is set to "mailpit" while APP_URL uses HTTPS or a non-local host; emails will be captured in Mailpit instead of delivered',
-            );
-            return;
+            $warnings[] = 'SMTP_HOST is set to "mailpit" while APP_URL uses HTTPS or a non-local host; emails will be captured in Mailpit instead of delivered';
         }
 
-        if ($encryption === 'none' && $username !== '' && !$isLocalHost) {
-            $results[] = self::item(self::STATUS_WARN, 'SMTP / Email', 'SMTP_ENCRYPTION is "none" with credentials on a remote host; use starttls or smtps');
+        if ($encryption === 'none' && !$isLocalHost) {
+            $warnings[] = 'SMTP_ENCRYPTION is "none" on a remote host; use starttls or smtps so mail and credentials stay encrypted';
+        }
+
+        if (!$isLocalHost && ($from === '' || str_ends_with(strtolower($effectiveFrom), '.example'))) {
+            $warnings[] = 'SMTP_FROM uses a placeholder .example address on a remote SMTP_HOST; set a verified sender address';
+        }
+
+        if ($warnings !== []) {
+            $results[] = self::item(self::STATUS_WARN, 'SMTP / Email', implode('; ', $warnings));
             return;
         }
 
@@ -384,9 +418,23 @@ final class SettingsCheck
     /** @param array<string, string|false> $env */
     private static function value(array $env, string $key): string
     {
+        return trim(self::rawValue($env, $key));
+    }
+
+    /** @param array<string, string|false> $env */
+    private static function rawValue(array $env, string $key): string
+    {
         $raw = $env[$key] ?? '';
 
-        return is_string($raw) ? trim($raw) : '';
+        return is_string($raw) ? $raw : '';
+    }
+
+    /** @param array<string, string|false> $env */
+    private static function hasEdgeWhitespace(array $env, string $key): bool
+    {
+        $raw = self::rawValue($env, $key);
+
+        return $raw !== '' && $raw !== trim($raw);
     }
 
     /** @return array{status: string, name: string, message: string} */
