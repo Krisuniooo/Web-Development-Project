@@ -10,6 +10,7 @@ use RuntimeException;
 
 /**
  * Handles saving bug reports with optional screenshot uploads submitted from the in-page modal.
+ * Enforces a per-server daily submission cap in PostgreSQL before accepting any uploaded bytes.
  */
 final class BugReportController extends AbstractPanelController
 {
@@ -18,6 +19,7 @@ final class BugReportController extends AbstractPanelController
     private const MAX_TITLE = 120;
     private const MIN_DESCRIPTION = 10;
     private const MAX_DESCRIPTION = 2000;
+    private const MAX_PER_SERVER_PER_DAY = 5;
 
     /** Keeps direct links to /app/bugs working by opening the modal on Overview. */
     public function index(): void
@@ -50,6 +52,14 @@ final class BugReportController extends AbstractPanelController
         $screenshotPath = null;
 
         try {
+            $repository = new BugReportRepository($this->database());
+
+            // Check per-server daily quota BEFORE decoding or storing any uploaded screenshot
+            if ($repository->countRecentForServer($user['platform'], $managedServer['id'], 24) >= self::MAX_PER_SERVER_PER_DAY) {
+                $_SESSION['notice'] = ['text' => 'bugs.error.rate_limit', 'isError' => true];
+                $this->redirect($returnTo);
+            }
+
             $upload = $uploader->storeUploaded(is_array($_FILES['screenshot'] ?? null) ? $_FILES['screenshot'] : []);
 
             if ($upload['error'] !== null) {
@@ -59,7 +69,7 @@ final class BugReportController extends AbstractPanelController
 
             $screenshotPath = $upload['path'];
 
-            (new BugReportRepository($this->database()))->create(
+            $repository->create(
                 $user['platform'],
                 $managedServer['id'],
                 $user['id'],

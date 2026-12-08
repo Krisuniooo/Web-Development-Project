@@ -6,11 +6,11 @@ namespace Tests;
 
 use App\Service\ImageUpload;
 
-/** Unit tests for ImageUpload validation, MIME/extension checks, random naming, and traversal protection. */
+/** Unit tests for ImageUpload validation, MIME/extension checks, GD metadata stripping, random naming, and traversal protection. */
 final class ImageUploadTest extends TestCase
 {
-    // valid 1x1 PNG and 1x1 JPEG payloads (no GD extension needed)
-    private const TINY_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+    // valid 1x1 PNG and 1x1 JPEG payloads
+    private const TINY_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADUlEQVQI12Pon/P/PwAHEgMqrOJI9AAAAABJRU5ErkJggg==';
     private const TINY_JPG_B64 = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
 
     public function testValidPngAndJpegAreStoredWithRandomNamesAndCleanedUp(): void
@@ -112,6 +112,55 @@ final class ImageUploadTest extends TestCase
             foreach ([null, '', '../.env', 'uploads/../../etc/passwd', 'uploads/abc.php', 'uploads/not32chars.png'] as $bad) {
                 $this->assertSame(null, $uploader->resolveSafeFile($bad));
             }
+        } finally {
+            $this->removeDir($dir);
+        }
+    }
+
+    public function testExifAndTextMetadataAreStrippedOnUpload(): void
+    {
+        $dir = $this->tempDir();
+        $uploader = new ImageUpload($dir);
+
+        try {
+            // PNG with injected tEXt chunk + trailing polyglot payload after IEND
+            $basePng = base64_decode(self::TINY_PNG_B64, true);
+            $textData = "Comment\0GPS_SECRET_PNG_META";
+            $textChunk = pack('N', strlen($textData)) . 'tEXt' . $textData . pack('N', crc32('tEXt' . $textData));
+            $iendPos = strpos($basePng, 'IEND') - 4;
+            $dirtyPng = substr($basePng, 0, $iendPos) . $textChunk . substr($basePng, $iendPos) . '<?php echo "polyglot"; ?>';
+
+            $this->assertSame(true, str_contains($dirtyPng, 'GPS_SECRET_PNG_META'));
+            $this->assertSame(true, str_contains($dirtyPng, 'polyglot'));
+
+            $pngSrc = $this->tempFile($dirtyPng);
+            $pngRes = $uploader->storeFile($pngSrc, filesize($pngSrc), 'exif.png');
+            unlink($pngSrc);
+
+            $this->assertSame(null, $pngRes['error']);
+            $pngResolved = $uploader->resolveSafeFile($pngRes['path']);
+            $this->assertSame('image/png', $pngResolved['mime'] ?? null);
+            $cleanPng = (string) file_get_contents($pngResolved['path']);
+            $this->assertSame(false, str_contains($cleanPng, 'GPS_SECRET_PNG_META'));
+            $this->assertSame(false, str_contains($cleanPng, 'polyglot'));
+
+            // JPEG with injected APP1 Exif segment carrying synthetic GPS marker
+            $baseJpg = base64_decode(self::TINY_JPG_B64, true);
+            $exifPayload = "Exif\0\0GPS_SECRET_LAT_50_06";
+            $app1Segment = "\xFF\xE1" . pack('n', strlen($exifPayload) + 2) . $exifPayload;
+            $dirtyJpg = substr($baseJpg, 0, 2) . $app1Segment . substr($baseJpg, 2);
+
+            $this->assertSame(true, str_contains($dirtyJpg, 'GPS_SECRET_LAT_50_06'));
+
+            $jpgSrc = $this->tempFile($dirtyJpg);
+            $jpgRes = $uploader->storeFile($jpgSrc, filesize($jpgSrc), 'camera.jpg');
+            unlink($jpgSrc);
+
+            $this->assertSame(null, $jpgRes['error']);
+            $jpgResolved = $uploader->resolveSafeFile($jpgRes['path']);
+            $this->assertSame('image/jpeg', $jpgResolved['mime'] ?? null);
+            $cleanJpg = (string) file_get_contents($jpgResolved['path']);
+            $this->assertSame(false, str_contains($cleanJpg, 'GPS_SECRET_LAT_50_06'));
         } finally {
             $this->removeDir($dir);
         }

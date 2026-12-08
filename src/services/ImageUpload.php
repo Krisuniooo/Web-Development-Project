@@ -5,17 +5,19 @@ declare(strict_types=1);
 namespace App\Service;
 
 use finfo;
+use GdImage;
 use RuntimeException;
 
 /**
- * Validates and stores uploaded screenshot images outside the public webroot.
+ * Validates, strips EXIF/XMP/comment metadata via GD re-encoding, and stores uploaded screenshots outside public/.
  * Enforces file size, allowed extension, real binary MIME type (finfo), valid raster dimensions (getimagesize),
  * random non-guessable filenames, and strict relative-path traversal protection.
  */
 final class ImageUpload
 {
     public const MAX_BYTES = 5 * 1024 * 1024;
-    public const MAX_DIMENSION = 8000;
+    // capped at 4096 px (>4K UHD) so GD decoding stays well inside PHP memory_limit
+    public const MAX_DIMENSION = 4096;
     public const RELATIVE_PREFIX = 'uploads/';
 
     /** @var array<string, string> verified MIME type => safe stored extension */
@@ -43,7 +45,7 @@ final class ImageUpload
     }
 
     /**
-     * Validates a PHP $_FILES entry and moves it into the private uploads directory under a random filename.
+     * Validates a PHP $_FILES entry, re-encodes it without metadata, and saves it under a random filename.
      *
      * @param array<string, mixed> $file single entry from $_FILES
      * @return array{path: ?string, error: ?string} relative path ("uploads/<hex>.<ext>") or translation key on error
@@ -72,15 +74,16 @@ final class ImageUpload
             return ['path' => null, 'error' => 'bugs.error.upload_failed'];
         }
 
-        return $this->storeFile($tmpPath, $size, $originalName, true);
+        return $this->storeFile($tmpPath, $size, $originalName);
     }
 
     /**
-     * Validates a local file and moves (or copies when $isUploadedFile is false, for isolated unit tests) it into storage.
+     * Validates a local image file and writes a cleanly re-encoded copy (EXIF/GPS/XMP/polyglot payloads stripped)
+     * into the private uploads directory under a random filename.
      *
      * @return array{path: ?string, error: ?string}
      */
-    public function storeFile(string $sourcePath, int $reportedSize, string $originalName, bool $isUploadedFile = false): array
+    public function storeFile(string $sourcePath, int $reportedSize, string $originalName): array
     {
         $validation = $this->validateFile($sourcePath, $reportedSize, $originalName);
 
@@ -92,12 +95,23 @@ final class ImageUpload
         $filename = bin2hex(random_bytes(16)) . '.' . $validation['extension'];
         $destination = $this->directory . DIRECTORY_SEPARATOR . $filename;
 
-        $moved = $isUploadedFile
-            ? @move_uploaded_file($sourcePath, $destination)
-            : @copy($sourcePath, $destination);
+        $encoded = $this->reencodeWithoutMetadata($sourcePath, (string) $validation['mime'], $destination);
 
-        if (!$moved) {
+        if ($encoded === 'invalid') {
+            @unlink($destination);
+            return ['path' => null, 'error' => 'bugs.error.invalid_type'];
+        }
+
+        if ($encoded !== 'ok') {
+            @unlink($destination);
             throw new RuntimeException('Could not store uploaded screenshot');
+        }
+
+        $storedSize = @filesize($destination);
+
+        if (!is_int($storedSize) || $storedSize <= 0 || $storedSize > self::MAX_BYTES) {
+            @unlink($destination);
+            return ['path' => null, 'error' => 'bugs.error.too_large'];
         }
 
         @chmod($destination, 0640);
@@ -206,6 +220,51 @@ final class ImageUpload
 
         if ($resolved !== null) {
             @unlink($resolved['path']);
+        }
+    }
+
+    /**
+     * Decodes and re-encodes raster pixels through GD so all EXIF (GPS, device), XMP, IPTC,
+     * text chunks, and trailing polyglot bytes are stripped before saving.
+     *
+     * @return 'ok'|'invalid'|'write_error'
+     */
+    private function reencodeWithoutMetadata(string $sourcePath, string $mime, string $destination): string
+    {
+        if (!extension_loaded('gd')) {
+            throw new RuntimeException('GD extension is required to strip image metadata');
+        }
+
+        $image = match ($mime) {
+            'image/png' => @imagecreatefrompng($sourcePath),
+            'image/jpeg' => @imagecreatefromjpeg($sourcePath),
+            'image/webp' => @imagecreatefromwebp($sourcePath),
+            default => false,
+        };
+
+        if (!$image instanceof GdImage) {
+            return 'invalid';
+        }
+
+        try {
+            $written = match ($mime) {
+                'image/png' => (function () use ($image, $destination): bool {
+                    imagealphablending($image, false);
+                    imagesavealpha($image, true);
+                    return @imagepng($image, $destination, 6);
+                })(),
+                'image/jpeg' => @imagejpeg($image, $destination, 88),
+                'image/webp' => (function () use ($image, $destination): bool {
+                    imagealphablending($image, false);
+                    imagesavealpha($image, true);
+                    return @imagewebp($image, $destination, 88);
+                })(),
+                default => false,
+            };
+
+            return $written ? 'ok' : 'write_error';
+        } finally {
+            imagedestroy($image);
         }
     }
 

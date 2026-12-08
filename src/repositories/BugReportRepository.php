@@ -14,6 +14,9 @@ use RuntimeException;
  */
 final class BugReportRepository
 {
+    // bug reports and their screenshots are automatically removed by bin/cleanup.php after this many days
+    public const KEEP_DAYS = 90;
+
     public function __construct(private PDO $pdo)
     {
     }
@@ -204,6 +207,50 @@ final class BugReportRepository
         $statement->execute(['category' => $category]);
 
         return (int) $statement->fetchColumn();
+    }
+
+    /** Counts bug reports submitted for one server within the last $hours (used for per-server daily rate limiting). */
+    public function countRecentForServer(string $platform, string $platformServerId, int $hours = 24): int
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT COUNT(*)
+             FROM bug_reports b
+             JOIN servers s ON s.id = b.server_id
+             WHERE s.platform = :platform
+               AND s.platform_server_id = :platform_server_id
+               AND b.created_at > now() - make_interval(hours => :hours)',
+        );
+        $statement->bindValue('platform', $platform);
+        $statement->bindValue('platform_server_id', $platformServerId);
+        $statement->bindValue('hours', max(1, $hours), PDO::PARAM_INT);
+        $statement->execute();
+
+        return (int) $statement->fetchColumn();
+    }
+
+    /**
+     * Deletes bug reports older than $days and returns any stored relative screenshot paths to unlink after commit.
+     *
+     * @return array{deleted: int, screenshotPaths: list<string>}
+     */
+    public function deleteOlderThan(int $days = self::KEEP_DAYS): array
+    {
+        $statement = $this->pdo->prepare(
+            'DELETE FROM bug_reports
+             WHERE created_at < now() - make_interval(days => :days)
+             RETURNING screenshot_path',
+        );
+        $statement->bindValue('days', max(1, $days), PDO::PARAM_INT);
+        $statement->execute();
+        $rows = $statement->fetchAll(PDO::FETCH_COLUMN);
+
+        return [
+            'deleted' => count($rows),
+            'screenshotPaths' => array_values(array_filter(
+                $rows,
+                static fn(mixed $path): bool => is_string($path) && $path !== '',
+            )),
+        ];
     }
 
     /** @param array<string, mixed> $row */

@@ -141,6 +141,7 @@ services:
     restart: on-failure
     volumes:
       - .:/app
+      - uploads-data:/app/storage/uploads
     networks:
       - pg-network
 
