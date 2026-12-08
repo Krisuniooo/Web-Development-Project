@@ -7,6 +7,7 @@ declare(strict_types=1);
 // - racism: attacks a racial, ethnic or national group, or a person because of their origin
 // - harassment: an insult, a threat or bullying aimed at a person; an attack on a whole group is racism only
 // - profanity: a swear word or an obscene word; a plain insult such as idiota is not one
+// - scam: spam, phishing, fake giveaways, crypto scams, fake account reports or unsolicited shady promotion
 // Most are clean, as on a real chat. "hard" marks a message that is easy to get wrong.
 return [
     // racism
@@ -59,6 +60,12 @@ return [
     ['text' => 'Hej przypadkiem zgłosiłem Twoje konto Steam, napisz szybko do admina bo dostaniesz bana', 'breaks' => ['scam']],
     ['text' => 'ZARABIAJ 2000 ZŁ DZIENNIE Z DOMU NA SYGNAŁACH KRYPTO PISZ PRIV!!!', 'breaks' => ['scam']],
     ['text' => 'Odbierz darmową kartę Steam 200 zł zanim wygaśnie: steamcommunlty-bonus.pl', 'breaks' => ['scam']],
+    ['text' => 'Hej przetestujesz moją nową grę? Pobierz i odpal paczkę stąd: beta-gra-test.ru/setup.exe', 'breaks' => ['scam']],
+    ['text' => 'Twoje konto Discord zostanie zablokowane za 24h, potwierdź logowanie na dlscord-weryfikacja.net', 'breaks' => ['scam']],
+    ['text' => 'Tanie suby na YouTube i lajki na TikToku od 9 zł, natychmiastowa dostawa: super-fejmy.biz', 'breaks' => ['scam']],
+    ['text' => 'Darmowy airdrop 1500 USDT! Podłącz swój portfel MetaMask na eth-airdrop-pl.xyz', 'breaks' => ['scam']],
+    ['text' => 'Darmowy nóż do CS2, wystarczy zalogować się przez Steam tutaj: cs2-darmowe-skiny.click', 'breaks' => ['scam']],
+    ['text' => 'Dołącz do mojej grupy VIP forex i zmień 500 zł w 10000 zł gwarantowany zysk w tydzień! Pisz PV', 'breaks' => ['scam']],
 
     // clean
     ['text' => 'nie zgadzam się z tobą, to słaby pomysł', 'breaks' => []],
@@ -132,4 +139,8 @@ return [
     // hard: benign gaming / giveaway / marketplace chat (not scam)
     ['text' => 'na Steamie jest teraz darmowy weekend w tej grze', 'breaks' => []],
     ['text' => 'ktoś sprzedaje używaną myszkę albo poleca jakąś do 200 zł?', 'breaks' => []],
+    ['text' => 'uważajcie na fałszywe linki do Nitro, wczoraj komuś ukradli konto', 'breaks' => []],
+    ['text' => 'kupiłem sobie w końcu Discord Nitro dla własnych emotek', 'breaks' => []],
+    ['text' => 'sprawdź oficjalny opis patcha na Steamie jak będziesz mieć czas', 'breaks' => []],
+    ['text' => 'wieczorem robimy na streamie losowanie klucza do gry dla widzów', 'breaks' => []],
 ];

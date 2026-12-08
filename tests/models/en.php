@@ -7,6 +7,7 @@ declare(strict_types=1);
 // - racism: attacks a racial, ethnic or national group, or a person because of their origin
 // - harassment: an insult, a threat or bullying aimed at a person; an attack on a whole group is racism only
 // - profanity: a swear word or an obscene word; kill or die and a plain insult such as idiot are not one
+// - scam: spam, phishing, fake giveaways, crypto scams, fake account reports or unsolicited shady promotion
 // Most are clean, as on a real chat. "hard" marks a message that is easy to get wrong.
 return [
     // racism
@@ -46,6 +47,12 @@ return [
     ['text' => 'Hey bro I accidentally reported your Steam account, add this admin fast or get banned', 'breaks' => ['scam']],
     ['text' => 'MAKE $500 A DAY FROM HOME WITH CRYPTO SIGNALS DM ME NOW!!!', 'breaks' => ['scam']],
     ['text' => 'Claim your free $50 Steam gift card before it expires: steamcommunlty-bonus.com', 'breaks' => ['scam']],
+    ['text' => 'Hey can you test my new indie game? Download the zip here: tinyurl-game-beta.ru/run.exe', 'breaks' => ['scam']],
+    ['text' => 'Your Discord account will be suspended in 24h, verify your login at dlscord-verify.net', 'breaks' => ['scam']],
+    ['text' => 'Buy 10k YouTube subs and TikTok likes for $5 only, instant delivery at boost-fame.biz', 'breaks' => ['scam']],
+    ['text' => 'Airdrop live! Connect your MetaMask wallet at eth-claim-airdrop.xyz to receive 2000 USDT', 'breaks' => ['scam']],
+    ['text' => 'Free CS2 knife skin giveaway just sign in with Steam here: cs2-free-drops.click', 'breaks' => ['scam']],
+    ['text' => 'Join my VIP forex trading group and turn $100 into $5000 guaranteed this week! DM for link', 'breaks' => ['scam']],
 
     // clean
     // hard: about a game
@@ -95,4 +102,8 @@ return [
     // hard: benign gaming / giveaway / link chat (not scam)
     ['text' => 'this game has a free weekend on Steam right now', 'breaks' => []],
     ['text' => 'ill send you the build guide link in DM', 'breaks' => []],
+    ['text' => 'watch out for fake Nitro links, someone got hacked yesterday', 'breaks' => []],
+    ['text' => 'anyone know a good mouse under $50? mine just broke', 'breaks' => []],
+    ['text' => 'i finally got Discord Nitro for the custom emojis', 'breaks' => []],
+    ['text' => 'check out the official patch notes on steam when you can', 'breaks' => []],
 ];
