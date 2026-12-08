@@ -112,7 +112,7 @@ final class SettingsCheckTest extends TestCase
         $this->assertSame(SettingsCheck::STATUS_OK, $disabled['status']);
         $this->assertSame(true, str_contains($disabled['message'], 'Disabled'));
 
-        // Local Mailpit config passes cleanly
+        // Local Mailpit config passes cleanly on http://localhost
         $mailpit = $this->find($this->validEnv([
             'SMTP_HOST' => 'mailpit',
             'SMTP_PORT' => '1025',
@@ -120,6 +120,26 @@ final class SettingsCheckTest extends TestCase
             'SMTP_ENCRYPTION' => 'none',
         ]), 'SMTP / Email');
         $this->assertSame(SettingsCheck::STATUS_OK, $mailpit['status']);
+
+        // Mailpit with HTTPS or a production domain warns so emails are not silently trapped
+        $mailpitHttps = $this->find($this->validEnv([
+            'APP_URL' => 'https://chatwarden.example.com',
+            'SMTP_HOST' => 'mailpit',
+            'SMTP_PORT' => '1025',
+            'SMTP_FROM' => 'noreply@chatwarden.example',
+            'SMTP_ENCRYPTION' => 'none',
+        ]), 'SMTP / Email');
+        $this->assertSame(SettingsCheck::STATUS_WARN, $mailpitHttps['status']);
+        $this->assertSame(true, str_contains($mailpitHttps['message'], 'mailpit'));
+
+        $mailpitHttpsLocal = $this->find($this->validEnv([
+            'APP_URL' => 'https://localhost:8443',
+            'SMTP_HOST' => 'mailpit',
+            'SMTP_PORT' => '1025',
+            'SMTP_FROM' => 'noreply@chatwarden.example',
+            'SMTP_ENCRYPTION' => 'none',
+        ]), 'SMTP / Email');
+        $this->assertSame(SettingsCheck::STATUS_WARN, $mailpitHttpsLocal['status']);
 
         // Bad port, sender email, and encryption mode fail
         $badPort = $this->validEnv(['SMTP_HOST' => 'mailpit', 'SMTP_PORT' => '99999']);

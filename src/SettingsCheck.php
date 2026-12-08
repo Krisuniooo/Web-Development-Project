@@ -334,6 +334,19 @@ final class SettingsCheck
         }
 
         $isLocalHost = in_array(strtolower($host), ['mailpit', 'localhost', '127.0.0.1', '::1'], true);
+        $appParts = parse_url(self::value($env, 'APP_URL'));
+        $appScheme = is_array($appParts) ? strtolower((string) ($appParts['scheme'] ?? '')) : '';
+        $appHost = is_array($appParts) ? strtolower((string) ($appParts['host'] ?? '')) : '';
+        $appIsLocal = in_array($appHost, ['localhost', '127.0.0.1', '::1'], true);
+
+        if (strtolower($host) === 'mailpit' && ($appScheme === 'https' || ($appHost !== '' && !$appIsLocal))) {
+            $results[] = self::item(
+                self::STATUS_WARN,
+                'SMTP / Email',
+                'SMTP_HOST is set to "mailpit" while APP_URL uses HTTPS or a non-local host; emails will be captured in Mailpit instead of delivered',
+            );
+            return;
+        }
 
         if ($encryption === 'none' && $username !== '' && !$isLocalHost) {
             $results[] = self::item(self::STATUS_WARN, 'SMTP / Email', 'SMTP_ENCRYPTION is "none" with credentials on a remote host; use starttls or smtps');

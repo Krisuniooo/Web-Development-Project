@@ -145,7 +145,7 @@ docker compose exec db psql -U app -d app -c "DELETE FROM bot_accounts WHERE pla
 | `migrate` | jednorazowo przy starcie: autoloader + migracje SQL | — |
 | `db` | PostgreSQL 18, schemat w `database/migrations/` | `127.0.0.1:5433` (`pg_isready`) |
 | `pgadmin-wdpai` | pgAdmin (tylko localhost) | http://localhost:5050 |
-| `mailpit` | lokalna skrzynka testowa SMTP (`SMTP_HOST=mailpit`, port `1025`, tylko localhost) | http://localhost:8025 |
+| `mailpit` | lokalna skrzynka testowa SMTP (włączana ręcznie przez `SMTP_HOST=mailpit`, port `1025`, tylko localhost) | http://localhost:8025 |
 
 ## Bezpieczeństwo i prywatność
 
@@ -181,7 +181,7 @@ docker compose exec -T db psql -U app -d app -v ON_ERROR_STOP=1 < database/dump.
 docker compose exec -T db pg_dump -U app -d app --no-owner --no-privileges --inserts \
   --exclude-table-data=public.admin_users --exclude-table-data=public.bot_accounts > database/dump.sql
 ```
-Nowe migracje dodaje się jako kolejne pliki `database/migrations/0015_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji. Plik `database/dump.sql` zawiera kompletny schemat (typy ENUM, wyzwalacze `set_updated_at()`, widoki `bug_report_overview` i `wrong_decision_events`, zapis `schema_migrations`) oraz wyłącznie syntetyczne dane demo bez haseł i tokenów OAuth (konto administratora zakłada się lokalnie poleceniem `bin/create-admin.php`).
+Nowe migracje dodaje się jako kolejne pliki `database/migrations/0016_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji. Plik `database/dump.sql` zawiera kompletny schemat (typy ENUM, wyzwalacze `set_updated_at()`, widoki `bug_report_overview` i `wrong_decision_events`, zapis `schema_migrations`) oraz wyłącznie syntetyczne dane demo bez haseł i tokenów OAuth (konto administratora zakłada się lokalnie poleceniem `bin/create-admin.php`).
 
 ### Sprawdzenie jednej wiadomości i pomiar modeli
 ```shell
