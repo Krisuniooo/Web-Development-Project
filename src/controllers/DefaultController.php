@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Config;
 use App\Database;
 use App\Lang;
+use App\Mail\SmtpClient;
 use App\Moderation\MessageClassifier;
 use App\Repository\ServiceStatusRepository;
 use DateTimeImmutable;
@@ -221,6 +222,7 @@ final class DefaultController extends AppController
      * @param list<array<string, mixed>> $platforms
      * @return array{
      *     isDatabaseReady: bool,
+     *     isMailReady: ?bool,
      *     bots: list<array{name: string, slug: string, isConnected: ?bool}>,
      *     models: list<array{label: string, languages: list<string>, isReady: bool}>,
      *     checkedAt: DateTimeImmutable,
@@ -248,7 +250,7 @@ final class DefaultController extends AppController
             }
 
             $isDatabaseReady = true;
-            // close the database connection before waiting on model health checks
+            // close the database connection before waiting on model and SMTP health checks
             $repository = null;
             $pdo = null;
         } catch (RuntimeException $exception) {
@@ -258,6 +260,16 @@ final class DefaultController extends AppController
 
             foreach ($enabledPlatforms as $platform) {
                 $bots[] = ['name' => $platform['name'], 'slug' => $platform['slug'], 'isConnected' => null];
+            }
+        }
+
+        $isMailReady = null;
+
+        if (SmtpClient::isConfigured()) {
+            try {
+                $isMailReady = SmtpClient::fromEnvironment()->isReachable(2);
+            } catch (RuntimeException) {
+                $isMailReady = false;
             }
         }
 
@@ -275,6 +287,7 @@ final class DefaultController extends AppController
 
         return [
             'isDatabaseReady' => $isDatabaseReady,
+            'isMailReady' => $isMailReady,
             'bots' => $bots,
             'models' => $models,
             'checkedAt' => new DateTimeImmutable('now', new DateTimeZone('UTC')),

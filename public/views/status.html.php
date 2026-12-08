@@ -41,6 +41,18 @@ $infraItems = [[
     'hint' => $status['isDatabaseReady'] ? null : $t('status.db.down_hint'),
 ]];
 
+if ($status['isMailReady'] !== null) {
+    $mailState = $status['isMailReady'] ? 'ok' : 'down';
+    $infraItems[] = [
+        'icon' => 'fa-envelope',
+        'name' => $t('status.mail'),
+        'caption' => $t('status.mail.caption'),
+        'state' => $mailState,
+        'label' => $t('status.mail.' . $mailState),
+        'hint' => $status['isMailReady'] ? null : $t('status.mail.down_hint'),
+    ];
+}
+
 $groups = [
     ['id' => 'status-bots', 'title' => 'status.group.bots', 'items' => $botItems],
     ['id' => 'status-models', 'title' => 'status.group.models', 'items' => $modelItems],

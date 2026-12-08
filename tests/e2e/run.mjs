@@ -115,6 +115,11 @@ try {
                 && document.querySelector('meta[property="og:title"]')?.getAttribute("content"),
             ));
             assert.equal(hasMeta, true, `${route} missing meta description or og:title`);
+
+            if (route === "/status") {
+                const smtpRow = page.locator('.status-item.is-ok:has-text("Email summaries (SMTP)")');
+                assert.equal(await smtpRow.count(), 1, "/status should report configured SMTP server as available");
+            }
         }
     });
 
