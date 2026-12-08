@@ -733,8 +733,8 @@ try {
             assert.equal(new URL(adminPage.url()).pathname, "/admin/login");
             assert.ok((await adminPage.locator(".login-error").textContent()).includes("Invalid username or password"));
 
-            // 4. Valid standalone DB credentials log in to /admin
-            await adminPage.fill("#admin-username", "admin");
+            // 4. Valid standalone DB credentials (case-insensitive username) log in to /admin
+            await adminPage.fill("#admin-username", "Admin");
             await adminPage.fill("#admin-password", "TestAdmin123!");
             await Promise.all([
                 adminPage.waitForURL("**/admin"),
@@ -752,6 +752,7 @@ try {
             assert.equal(shotRes.status(), 200);
             assert.equal(shotRes.headers()["content-type"], "image/png");
             assert.equal(shotRes.headers()["x-content-type-options"], "nosniff");
+            assert.equal(shotRes.headers()["cache-control"], "no-store");
 
             const anonShotRes = await fetch(`${BASE_URL}${shotSrc}`, { redirect: "manual" });
             assert.equal(anonShotRes.status, 303);
@@ -778,7 +779,7 @@ try {
             await adminPage.goto(`${BASE_URL}/admin?tab=flagged&category=harassment`, { waitUntil: "domcontentloaded" });
             assert.equal(await adminPage.locator(".admin-flagged--item").count(), 1);
 
-            // Resolve and delete the bug report -> DB row + stored screenshot removed (404)
+            // Resolve and two-step delete the bug report -> DB row + stored screenshot removed (404)
             await adminPage.goto(`${BASE_URL}/admin?tab=bugs`, { waitUntil: "domcontentloaded" });
             const bugCard = adminPage.locator('.admin-card:has-text("Bot missed edited spam")');
             await Promise.all([
@@ -791,9 +792,18 @@ try {
             const resolvedCard = adminPage.locator('.admin-card:has-text("Bot missed edited spam")');
             assert.equal(await resolvedCard.count(), 1);
 
+            // First click opens inline confirmation without deleting
             await Promise.all([
                 adminPage.waitForNavigation({ waitUntil: "domcontentloaded" }),
                 resolvedCard.locator(".admin-btn.is-delete").click(),
+            ]);
+            const confirmingCard = adminPage.locator('.admin-card.is-confirming:has-text("Bot missed edited spam")');
+            assert.equal(await confirmingCard.count(), 1);
+
+            // Confirm delete removes DB row and stored screenshot file (404)
+            await Promise.all([
+                adminPage.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                confirmingCard.locator(".admin-btn.is-delete-confirm").click(),
             ]);
             assert.ok((await adminPage.locator(".admin-notice").textContent()).includes("deleted"));
             assert.equal(await adminPage.locator('.admin-card:has-text("Bot missed edited spam")').count(), 0);
