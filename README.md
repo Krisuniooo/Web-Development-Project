@@ -16,6 +16,7 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
   - **Limity:** reguły kategorii, sekcja powtórek i wyciszenia (eskalacja, okno zliczania, czas wyciszenia) oraz okno **Sprawdź wiadomość** do testowania dowolnego tekstu na żywo bez wysyłania go na czat.
   - **Logi:** filtrowanie po kanale, kategorii, akcji i błędnych decyzjach, paginacja, permalinki zdarzeń oraz przycisk **Oznacz jako błędną decyzję** (wyłącza pomyłkę z eskalacji i rankingu).
   - **Zgłoś błąd (przycisk w panelu bocznym):** okno modalne otwierane na bieżącej stronie z formularzem zgłoszenia i opcjonalnym zrzutem ekranu (`PNG`/`JPG`/`WEBP`, do 5 MB, weryfikacja rozmiaru, rozszerzenia, realnego MIME przez `finfo` i wymiarów obrazu, losowa nazwa pliku poza `public/` oraz zapis wyłącznie względnej ścieżki w bazie).
+- **Niezależny panel administracyjny (`/admin`):** osobne logowanie oparte o bazę PostgreSQL (`admin_users` + `password_hash()` / `password_verify()`, bez powiązania z Discordem i Twitchem; dla zwykłych zalogowanych użytkowników z `/app` trasy `/admin*` zwracają `403 Forbidden`). Zawiera wyłącznie dwie zakładki oparte o widoki SQL: **Zgłoszenia błędów** (`bug_report_overview`, podgląd prywatnych zrzutów ekranu, zmiana statusu `open`/`resolved`, usuwanie) oraz **Błędne decyzje** (`wrong_decision_events`, przegląd pomyłek modeli zgłoszonych przez moderatorów).
 - **Strony publiczne:** strona główna, `/help` (poradnik PL/EN), `/status` (żywy stan bazy, SMTP, botów i modeli), `/privacy` i `/terms`.
 
 ## Architektura
@@ -165,11 +166,18 @@ docker compose exec -T php php bin/doctor.php
 docker compose exec -T php php bin/doctor.php --offline
 ```
 
-### Migracje bazy
+### Migracje, eksport bazy (`database/dump.sql`) i konto admina
 ```shell
+# wgranie brakujących migracji SQL
 docker compose exec -T php php bin/migrate.php
+
+# utworzenie lub zmiana hasła konta administratora (/admin/login)
+docker compose exec -T php php bin/create-admin.php admin "TwojeSilneHaslo123!"
+
+# odtworzenie pełnego schematu i bezpiecznych danych demonstracyjnych na pustej bazie
+docker compose exec -T db psql -U app -d app -v ON_ERROR_STOP=1 < database/dump.sql
 ```
-Nowe migracje dodaje się jako kolejne pliki `database/migrations/0012_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji.
+Nowe migracje dodaje się jako kolejne pliki `database/migrations/0013_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji. Plik `database/dump.sql` zawiera kompletny schemat (typy ENUM, wyzwalacze `set_updated_at()`, widoki `bug_report_overview` i `wrong_decision_events`, zapis `schema_migrations`) oraz wyłącznie syntetyczne dane demo bez tokenów OAuth.
 
 ### Sprawdzenie jednej wiadomości i pomiar modeli
 ```shell

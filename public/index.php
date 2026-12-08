@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Controller\AdminController;
 use App\Controller\AuthController;
 use App\Controller\BugReportController;
 use App\Controller\ChannelController;
@@ -55,6 +56,13 @@ $routing->post('/app/logs/feedback', ChannelController::class, 'setEventFeedback
 $routing->get('/app/logs/{id}', PanelController::class, 'logEvent');
 $routing->get('/app/bugs', BugReportController::class, 'index');
 $routing->post('/app/bugs', BugReportController::class, 'create');
+$routing->get('/admin/login', AdminController::class, 'loginForm');
+$routing->post('/admin/login', AdminController::class, 'login');
+$routing->post('/admin/logout', AdminController::class, 'logout');
+$routing->get('/admin', AdminController::class, 'dashboard');
+$routing->post('/admin/bugs/status', AdminController::class, 'setBugStatus');
+$routing->post('/admin/bugs/delete', AdminController::class, 'deleteBug');
+$routing->get('/admin/bugs/{id}/screenshot', AdminController::class, 'screenshot');
 
 // what a request prints waits here, so an error in the middle of a page leaves no half of it behind
 ob_start();
