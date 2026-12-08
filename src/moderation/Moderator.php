@@ -41,6 +41,12 @@ abstract class Moderator
 
     private ?PDO $pdo = null;
 
+    /** @var array<string, int> in-flight delete/timeout counts per "channelId:authorId" to prevent escalation races */
+    private array $inFlightOffences = [];
+
+    /** @var array<string, int> in-flight timeout counts per "channelId:authorId" to coalesce duplicate timeouts */
+    private array $inFlightTimeouts = [];
+
     public function __construct(
         private PendingRequests $requests,
         private Database $database,
@@ -164,11 +170,13 @@ abstract class Moderator
         $baseAction = $rules[$category]['action'];
         $escalationAfter = (int) ($settings['escalationAfter'] ?? Channel::DEFAULT_ESCALATION_AFTER);
         $escalationWindow = (int) ($settings['escalationWindowMinutes'] ?? Channel::DEFAULT_ESCALATION_WINDOW_MINUTES);
+        $offenceKey = $settings['channelId'] . ':' . $message['authorId'];
         $priorOffences = 0;
 
-        // only query recent offences when escalation can actually upgrade this action (delete -> timeout)
+        // include in-flight offences alongside DB rows so parallel/cached bursts escalate accurately
         if ($baseAction === ChannelRule::ACTION_DELETE && $escalationAfter > 0) {
-            $priorOffences = $this->recentOffences($settings['channelId'], $message['authorId'], $escalationWindow);
+            $priorOffences = $this->recentOffences($settings['channelId'], $message['authorId'], $escalationWindow)
+                + ($this->inFlightOffences[$offenceKey] ?? 0);
         }
 
         $action = self::resolveAction($baseAction, $priorOffences, $escalationAfter);
@@ -181,6 +189,15 @@ abstract class Moderator
         }
 
         if ($action === ChannelRule::ACTION_DELETE) {
+            $this->incrementInFlight($this->inFlightOffences, $offenceKey);
+            $released = false;
+            $release = function () use ($offenceKey, &$released): void {
+                if ($released) {
+                    return;
+                }
+                $released = true;
+                $this->decrementInFlight($this->inFlightOffences, $offenceKey);
+            };
             $this->sendAction(
                 fn(): CurlHandle => $this->deleteRequest($message['channelId'], $message['id']),
                 $this->checkDeleted(...),
@@ -190,6 +207,7 @@ abstract class Moderator
                 $scores[$category],
                 'deleted',
                 'not deleted',
+                $release,
             );
             return;
         }
@@ -199,6 +217,12 @@ abstract class Moderator
             $this->deleteQuietly($message);
         }
 
+        // coalesce duplicate concurrent timeout API calls for the same author while one is already in flight
+        if (($this->inFlightTimeouts[$offenceKey] ?? 0) > 0) {
+            Log::line(sprintf('Message %s timeout coalesced: timeout already in flight for author %s', $message['id'], $message['authorId']));
+            return;
+        }
+
         // audit log reason names the product and rule category only, never quoting chat text
         $appName = Config::load('app')['name'] ?? 'ChatWarden';
         $reason = $isEscalated ? "$appName: $category (repeat offence)" : "$appName: $category";
@@ -206,6 +230,18 @@ abstract class Moderator
         $doneLabel = $isEscalated
             ? sprintf('timed out (%ds, escalated on offence #%d)', $duration, $priorOffences + 1)
             : "timed out ({$duration}s)";
+
+        $this->incrementInFlight($this->inFlightOffences, $offenceKey);
+        $this->incrementInFlight($this->inFlightTimeouts, $offenceKey);
+        $released = false;
+        $release = function () use ($offenceKey, &$released): void {
+            if ($released) {
+                return;
+            }
+            $released = true;
+            $this->decrementInFlight($this->inFlightOffences, $offenceKey);
+            $this->decrementInFlight($this->inFlightTimeouts, $offenceKey);
+        };
         $this->sendAction(
             fn(): CurlHandle => $this->timeoutRequest($message['serverId'], $message['authorId'], $duration, $reason),
             $this->checkTimedOut(...),
@@ -215,6 +251,7 @@ abstract class Moderator
             $scores[$category],
             $doneLabel,
             'not timed out',
+            $release,
         );
     }
 
@@ -231,10 +268,12 @@ abstract class Moderator
     }
 
     /**
-     * Sends one moderation action asynchronously, retrying non-blockingly on short HTTP 429 rate limits,
-     * and logs + records the final outcome (or platform refusal reason).
+     * Sends one moderation action asynchronously, retrying non-blockingly on short HTTP 429 rate limits
+     * with small jitter, and logs + records the final outcome (releasing in-flight counters on every path).
+     * Avoids self-referential closure captures so message payloads are freed immediately on completion.
      *
      * @param Closure(): CurlHandle $makeRequest
+     * @param Closure(): void $onFinish
      */
     private function sendAction(
         Closure $makeRequest,
@@ -245,17 +284,16 @@ abstract class Moderator
         float $score,
         string $doneLabel,
         string $failedLabel,
+        Closure $onFinish,
         int $attempt = 0,
     ): void {
-        $onBuildError = function (Throwable $error) use ($message, $category, $action, $score, $failedLabel): void {
+        $onBuildError = function (Throwable $error) use ($message, $category, $action, $score, $failedLabel, $onFinish): void {
             Log::line(sprintf('Message %s %s: %s', $message['id'], $failedLabel, $error->getMessage()));
             $this->save($message, $category, $action, $score, $error->getMessage());
+            $onFinish();
         };
 
-        $onDone = null;
-        $onDone = function (CurlHandle $done, ?string $response, array $headers = []) use (
-            &$onDone,
-            &$attempt,
+        $onDone = $this->buildActionHandler(
             $makeRequest,
             $check,
             $message,
@@ -264,38 +302,10 @@ abstract class Moderator
             $score,
             $doneLabel,
             $failedLabel,
+            $onFinish,
             $onBuildError,
-        ): void {
-            if (curl_errno($done) === 0 && $attempt < self::MAX_RATE_LIMIT_RETRIES) {
-                $status = (int) curl_getinfo($done, CURLINFO_RESPONSE_CODE);
-                $delay = self::retryAfterSeconds($status, $response, $headers);
-
-                if ($delay !== null) {
-                    $attempt++;
-                    Log::line(sprintf(
-                        'Message %s rate limited (HTTP 429), retrying in %.1f s (attempt %d/%d)',
-                        $message['id'],
-                        $delay,
-                        $attempt,
-                        self::MAX_RATE_LIMIT_RETRIES,
-                    ));
-                    $this->requests->sendAfter($delay, $makeRequest, $onDone, $onBuildError);
-                    return;
-                }
-            }
-
-            try {
-                $check($done, $response);
-            } catch (Throwable $error) {
-                Log::line(sprintf('Message %s %s: %s', $message['id'], $failedLabel, $error->getMessage()));
-                // saved too, with the platform's reason, so the panel shows why the action failed
-                $this->save($message, $category, $action, $score, $error->getMessage());
-                return;
-            }
-
-            Log::line(sprintf('Message %s %s for %s', $message['id'], $doneLabel, $category));
-            $this->save($message, $category, $action, $score);
-        };
+            $attempt,
+        );
 
         try {
             $request = $makeRequest();
@@ -307,24 +317,128 @@ abstract class Moderator
         $this->requests->send($request, $onDone);
     }
 
+    /**
+     * @param Closure(): CurlHandle $makeRequest
+     * @param Closure(): void $onFinish
+     * @param Closure(Throwable): void $onBuildError
+     * @return Closure(CurlHandle, ?string, array<string, string>): void
+     */
+    private function buildActionHandler(
+        Closure $makeRequest,
+        callable $check,
+        array $message,
+        string $category,
+        string $action,
+        float $score,
+        string $doneLabel,
+        string $failedLabel,
+        Closure $onFinish,
+        Closure $onBuildError,
+        int $attempt,
+    ): Closure {
+        return function (CurlHandle $done, ?string $response, array $headers = []) use (
+            $makeRequest,
+            $check,
+            $message,
+            $category,
+            $action,
+            $score,
+            $doneLabel,
+            $failedLabel,
+            $onFinish,
+            $onBuildError,
+            $attempt,
+        ): void {
+            if (curl_errno($done) === 0 && $attempt < self::MAX_RATE_LIMIT_RETRIES) {
+                $status = (int) curl_getinfo($done, CURLINFO_RESPONSE_CODE);
+                $delay = self::retryAfterSeconds($status, $response, $headers);
+
+                if ($delay !== null) {
+                    $nextAttempt = $attempt + 1;
+                    $jitter = random_int(50, 350) / 1000.0;
+                    Log::line(sprintf(
+                        'Message %s rate limited (HTTP 429), retrying in %.1f s (attempt %d/%d)',
+                        $message['id'],
+                        $delay + $jitter,
+                        $nextAttempt,
+                        self::MAX_RATE_LIMIT_RETRIES,
+                    ));
+                    $this->requests->sendAfter(
+                        $delay + $jitter,
+                        $makeRequest,
+                        $this->buildActionHandler(
+                            $makeRequest,
+                            $check,
+                            $message,
+                            $category,
+                            $action,
+                            $score,
+                            $doneLabel,
+                            $failedLabel,
+                            $onFinish,
+                            $onBuildError,
+                            $nextAttempt,
+                        ),
+                        $onBuildError,
+                    );
+                    return;
+                }
+            }
+
+            try {
+                $check($done, $response);
+            } catch (Throwable $error) {
+                Log::line(sprintf('Message %s %s: %s', $message['id'], $failedLabel, $error->getMessage()));
+                // saved too, with the platform's reason, so the panel shows why the action failed
+                $this->save($message, $category, $action, $score, $error->getMessage());
+                $onFinish();
+                return;
+            }
+
+            Log::line(sprintf('Message %s %s for %s', $message['id'], $doneLabel, $category));
+            $this->save($message, $category, $action, $score);
+            $onFinish();
+        };
+    }
+
     /** Best-effort deletion paired with timeout on platforms where punishing the author leaves their message behind. */
-    private function deleteQuietly(array $message): void
+    private function deleteQuietly(array $message, int $attempt = 0): void
     {
         $makeRequest = fn(): CurlHandle => $this->deleteRequest($message['channelId'], $message['id']);
         $onError = static function (Throwable $error) use ($message): void {
             Log::line(sprintf('Message %s companion delete skipped: %s', $message['id'], $error->getMessage()));
         };
 
-        $attempt = 0;
-        $onDone = null;
-        $onDone = function (CurlHandle $done, ?string $response, array $headers = []) use (&$onDone, &$attempt, $makeRequest, $message, $onError): void {
+        try {
+            $request = $makeRequest();
+        } catch (Throwable $error) {
+            $onError($error);
+            return;
+        }
+
+        $this->requests->send($request, $this->buildQuietDeleteHandler($makeRequest, $message, $onError, $attempt));
+    }
+
+    /**
+     * @param Closure(): CurlHandle $makeRequest
+     * @param Closure(Throwable): void $onError
+     * @return Closure(CurlHandle, ?string, array<string, string>): void
+     */
+    private function buildQuietDeleteHandler(Closure $makeRequest, array $message, Closure $onError, int $attempt): Closure
+    {
+        return function (CurlHandle $done, ?string $response, array $headers = []) use ($makeRequest, $message, $onError, $attempt): void {
             if (curl_errno($done) === 0 && $attempt < 1) {
                 $status = (int) curl_getinfo($done, CURLINFO_RESPONSE_CODE);
                 $delay = self::retryAfterSeconds($status, $response, $headers);
 
                 if ($delay !== null) {
-                    $attempt++;
-                    $this->requests->sendAfter($delay, $makeRequest, $onDone, $onError);
+                    $jitter = random_int(50, 350) / 1000.0;
+                    $this->requests->sendAfter(
+                        $delay + $jitter,
+                        $makeRequest,
+                        $this->buildQuietDeleteHandler($makeRequest, $message, $onError, $attempt + 1),
+                        $onError,
+                    );
                     return;
                 }
             }
@@ -335,15 +449,27 @@ abstract class Moderator
                 Log::line(sprintf('Message %s companion delete failed: %s', $message['id'], $error->getMessage()));
             }
         };
+    }
 
-        try {
-            $request = $makeRequest();
-        } catch (Throwable $error) {
-            $onError($error);
+    /** @param array<string, int> $bucket */
+    private function incrementInFlight(array &$bucket, string $key): void
+    {
+        $bucket[$key] = ($bucket[$key] ?? 0) + 1;
+    }
+
+    /** @param array<string, int> $bucket */
+    private function decrementInFlight(array &$bucket, string $key): void
+    {
+        if (!isset($bucket[$key])) {
             return;
         }
 
-        $this->requests->send($request, $onDone);
+        if ($bucket[$key] <= 1) {
+            unset($bucket[$key]);
+            return;
+        }
+
+        $bucket[$key]--;
     }
 
     /** Counts a message the model checked, whether it broke a rule or not. Only the number is kept. */

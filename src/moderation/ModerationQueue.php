@@ -30,6 +30,8 @@ final class ModerationQueue
     // short-lived in-memory LRU cache of deterministic model scores for repeated spam messages
     public const SCORE_CACHE_SIZE = 512;
     public const SCORE_CACHE_TTL_SECONDS = 300;
+    // cap locally-completed (cached/all-off) messages per tick so spam raids cannot stall the WebSocket event loop
+    public const MAX_LOCAL_PER_TICK = 16;
     // how soon tick() wants to run again while there is work
     private const BUSY_SECONDS = 0.05;
 
@@ -231,9 +233,17 @@ final class ModerationQueue
 
     private function sendWaiting(): void
     {
-        // serve cached, all-off, or expired messages immediately, and send fresh ones while model slots are free
+        $localProcessed = 0;
+
+        // serve cached, all-off, or expired messages in bounded batches per tick, and send fresh ones while model slots are free
         while ($this->waitingCount > 0) {
-            if ($this->checking >= $this->parallelLimit && !$this->nextWaitingCanFinishLocally()) {
+            $canFinishLocally = $this->nextWaitingCanFinishLocally();
+
+            if ($this->checking >= $this->parallelLimit && (!$canFinishLocally || $localProcessed >= self::MAX_LOCAL_PER_TICK)) {
+                break;
+            }
+
+            if ($canFinishLocally && $localProcessed >= self::MAX_LOCAL_PER_TICK) {
                 break;
             }
 
@@ -250,6 +260,7 @@ final class ModerationQueue
             $activeCategories = self::activeCategories($settings);
 
             if ($activeCategories === []) {
+                $localProcessed++;
                 $this->applyScores($message, [], $waited, null);
                 continue;
             }
@@ -260,6 +271,7 @@ final class ModerationQueue
                 : array_values(array_diff($activeCategories, array_keys($cached)));
 
             if ($missingCategories === []) {
+                $localProcessed++;
                 $this->applyScores($message, $cached, $waited, null);
                 continue;
             }

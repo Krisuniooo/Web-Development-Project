@@ -7,15 +7,20 @@ namespace App\Moderation;
 use Closure;
 use CurlHandle;
 use CurlMultiHandle;
+use RuntimeException;
 use Throwable;
 
 /**
  * The HTTP requests the bot sends without waiting for them, such as questions to the model and deletions on Discord.
- * tick() moves them all on at once, dispatches any delayed retries whose wait has elapsed, captures response headers
- * (for HTTP 429 Retry-After handling) and hands each finished request to its callback.
+ * tick() moves them all on at once, caps outbound concurrency, dispatches any delayed retries whose wait has elapsed,
+ * captures response headers (for HTTP 429 Retry-After handling) and hands each finished request to its callback.
  */
 final class PendingRequests
 {
+    public const MAX_CONCURRENT = 16;
+    public const MAX_DELAYED = 200;
+    public const MAX_QUEUED = 200;
+
     private CurlMultiHandle $requests;
 
     /** @var array<int, Closure(CurlHandle, ?string, array<string, string>): void> by the id of the request */
@@ -23,6 +28,9 @@ final class PendingRequests
 
     /** @var array<int, array<string, string>> lowercased response headers by the id of the request */
     private array $headers = [];
+
+    /** @var list<array{request: CurlHandle, whenDone: Closure(CurlHandle, ?string, array<string, string>): void}> overflow waiting for a concurrency slot */
+    private array $queued = [];
 
     /** @var list<array{sendAt: float, makeRequest: Closure(): CurlHandle, whenDone: Closure(CurlHandle, ?string, array<string, string>): void, onError: ?Closure(Throwable): void}> */
     private array $delayed = [];
@@ -39,6 +47,77 @@ final class PendingRequests
 
     /** @param Closure(CurlHandle, ?string, array<string, string>): void $whenDone gets the finished request, body and headers; must not throw */
     public function send(CurlHandle $request, Closure $whenDone): void
+    {
+        if (count($this->whenDone) >= self::MAX_CONCURRENT) {
+            // keep the active CurlMultiHandle bounded during spam raids so we never blow past global API limits
+            if (count($this->queued) >= self::MAX_QUEUED) {
+                $dropped = array_shift($this->queued);
+                ($dropped['whenDone'])($dropped['request'], null, []);
+            }
+
+            $this->queued[] = ['request' => $request, 'whenDone' => $whenDone];
+            return;
+        }
+
+        $this->attach($request, $whenDone);
+    }
+
+    /**
+     * Schedules a request to be built and sent after $delaySeconds without blocking the bot's event loop,
+     * used for HTTP 429 Retry-After backoff. Bounded at MAX_DELAYED so raids cannot leak memory.
+     *
+     * @param Closure(): CurlHandle $makeRequest
+     * @param Closure(CurlHandle, ?string, array<string, string>): void $whenDone
+     * @param (Closure(Throwable): void)|null $onError called if $makeRequest throws when due or queue overflows
+     */
+    public function sendAfter(float $delaySeconds, Closure $makeRequest, Closure $whenDone, ?Closure $onError = null): void
+    {
+        if (count($this->delayed) >= self::MAX_DELAYED) {
+            $dropped = array_shift($this->delayed);
+
+            if ($dropped['onError'] !== null) {
+                ($dropped['onError'])(new RuntimeException('Retry queue full'));
+            }
+        }
+
+        $this->delayed[] = [
+            'sendAt' => ($this->clock)() + max(0.0, $delaySeconds),
+            'makeRequest' => $makeRequest,
+            'whenDone' => $whenDone,
+            'onError' => $onError,
+        ];
+    }
+
+    /** How many delayed retries are currently waiting to be sent. */
+    public function delayedCount(): int
+    {
+        return count($this->delayed);
+    }
+
+    /** Moves the requests on and hands over the finished ones, never waiting. Returns whether any are still on the way. */
+    public function tick(): bool
+    {
+        $this->dispatchQueued();
+        $this->dispatchDue();
+        curl_multi_exec($this->requests, $stillRunning);
+
+        while (($finished = curl_multi_info_read($this->requests)) !== false) {
+            $request = $finished['handle'];
+            $id = spl_object_id($request);
+            $whenDone = $this->whenDone[$id];
+            $headers = $this->headers[$id] ?? [];
+            unset($this->whenDone[$id], $this->headers[$id]);
+            curl_multi_remove_handle($this->requests, $request);
+            $whenDone($request, curl_multi_getcontent($request), $headers);
+        }
+
+        $this->dispatchQueued();
+
+        return $this->whenDone !== [] || $this->queued !== [] || $this->delayed !== [];
+    }
+
+    /** @param Closure(CurlHandle, ?string, array<string, string>): void $whenDone */
+    private function attach(CurlHandle $request, Closure $whenDone): void
     {
         $id = spl_object_id($request);
         $this->headers[$id] = [];
@@ -61,50 +140,15 @@ final class PendingRequests
         $this->whenDone[$id] = $whenDone;
     }
 
-    /**
-     * Schedules a request to be built and sent after $delaySeconds without blocking the bot's event loop,
-     * used for HTTP 429 Retry-After backoff.
-     *
-     * @param Closure(): CurlHandle $makeRequest
-     * @param Closure(CurlHandle, ?string, array<string, string>): void $whenDone
-     * @param (Closure(Throwable): void)|null $onError called if $makeRequest throws when due
-     */
-    public function sendAfter(float $delaySeconds, Closure $makeRequest, Closure $whenDone, ?Closure $onError = null): void
+    private function dispatchQueued(): void
     {
-        $this->delayed[] = [
-            'sendAt' => ($this->clock)() + max(0.0, $delaySeconds),
-            'makeRequest' => $makeRequest,
-            'whenDone' => $whenDone,
-            'onError' => $onError,
-        ];
-    }
-
-    /** How many delayed retries are currently waiting to be sent. */
-    public function delayedCount(): int
-    {
-        return count($this->delayed);
-    }
-
-    /** Moves the requests on and hands over the finished ones, never waiting. Returns whether any are still on the way. */
-    public function tick(): bool
-    {
-        $this->dispatchDue();
-        curl_multi_exec($this->requests, $stillRunning);
-
-        while (($finished = curl_multi_info_read($this->requests)) !== false) {
-            $request = $finished['handle'];
-            $id = spl_object_id($request);
-            $whenDone = $this->whenDone[$id];
-            $headers = $this->headers[$id] ?? [];
-            unset($this->whenDone[$id], $this->headers[$id]);
-            curl_multi_remove_handle($this->requests, $request);
-            $whenDone($request, curl_multi_getcontent($request), $headers);
+        while ($this->queued !== [] && count($this->whenDone) < self::MAX_CONCURRENT) {
+            $next = array_shift($this->queued);
+            $this->attach($next['request'], $next['whenDone']);
         }
-
-        return $this->whenDone !== [] || $this->delayed !== [];
     }
 
-    /** Sends any delayed retries whose wait period has elapsed. */
+    /** Sends any delayed retries whose wait period has elapsed while concurrency slots are available. */
     private function dispatchDue(): void
     {
         if ($this->delayed === []) {
@@ -116,7 +160,7 @@ final class PendingRequests
         $due = [];
 
         foreach ($this->delayed as $item) {
-            if ($item['sendAt'] <= $now) {
+            if ($item['sendAt'] <= $now && count($this->whenDone) + count($due) < self::MAX_CONCURRENT) {
                 $due[] = $item;
             } else {
                 $remaining[] = $item;

@@ -53,7 +53,7 @@ final class WebSocketClient
 
     // close codes (RFC 6455, section 7.4.1): a normal end, and the one that stands for a close frame without a code;
     // a close frame gives its code in its first two bytes
-    private const CLOSE_NORMAL = 1000;
+    public const CLOSE_NORMAL = 1000;
     private const CLOSE_NO_CODE = 1005;
     private const CLOSE_CODE_BYTES = 2;
 

@@ -30,14 +30,15 @@ try {
     $database = new Database();
     // the questions to the model and the deletions on Discord, which the Gateway connection never waits for
     $requests = new PendingRequests();
+    $botClient = new DiscordBotClient($token, DiscordClient::apiUrl());
     $moderator = new DiscordModerator(
         $requests,
-        new DiscordBotClient($token, DiscordClient::apiUrl()),
+        $botClient,
         $database,
     );
     $queue = new ModerationQueue($requests, $moderator->act(...), $moderator->countChecked(...));
     $queue->warmUp(array_keys(Config::load('moderation')));
-    $events = new DiscordEvents($database, $queue);
+    $events = new DiscordEvents($database, $queue, $botClient);
     $gateway = new DiscordGateway(
         $token,
         // Discord's own address, or a fake one for tests

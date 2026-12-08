@@ -121,6 +121,31 @@ final class DiscordBotClient
     }
 
     /**
+     * Fetches a guild member's current role IDs (used when a partial MESSAGE_UPDATE omits member.roles).
+     * Returns an empty list if Discord reports 404 (the user left the server); throws on API/network failure.
+     *
+     * @return list<string>
+     */
+    public function fetchMemberRoleIds(string $serverId, string $userId): array
+    {
+        if (!DiscordClient::isId($serverId) || !DiscordClient::isId($userId)) {
+            throw new RuntimeException('Invalid Discord guild or member id');
+        }
+
+        try {
+            $member = $this->request("/guilds/$serverId/members/$userId");
+        } catch (RuntimeException $error) {
+            if ($error->getCode() === 404) {
+                return [];
+            }
+
+            throw $error;
+        }
+
+        return array_values(array_filter(is_array($member['roles'] ?? null) ? $member['roles'] : [], 'is_string'));
+    }
+
+    /**
      * Whether the user may manage the server now: its owner, an administrator or someone with Manage Server,
      * the same rule as at login.
      */

@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace Tests;
 
+use App\Database;
 use App\Discord\DiscordEvents;
 use App\Discord\DiscordGateway;
+use App\Moderation\ModerationQueue;
+use App\Moderation\PendingRequests;
+use ReflectionClass;
 
 /** Tests for Discord Gateway RESUME URL validation and stale replayed message filtering. */
 final class DiscordGatewayTest extends TestCase
@@ -61,5 +65,35 @@ final class DiscordGatewayTest extends TestCase
         // missing or unparseable timestamps do not silently drop live messages
         $this->assertSame(false, DiscordEvents::isTooOld([], false, $now));
         $this->assertSame(false, DiscordEvents::isTooOld(['timestamp' => 'not-a-date'], false, $now));
+    }
+
+    public function testCloseCodePreservesResumableSessionsWith4000(): void
+    {
+        // Close code 4000 keeps Discord's session resumable for OP 6 RESUME; 1000 is used only without a session
+        $this->assertSame(DiscordGateway::CLOSE_RESUMABLE, DiscordGateway::closeCode('sess-abc123'));
+        $this->assertSame(4000, DiscordGateway::closeCode('sess-abc123'));
+        $this->assertSame(1000, DiscordGateway::closeCode(null));
+        $this->assertSame(1000, DiscordGateway::closeCode(''));
+    }
+
+    public function testMemberRoleCacheStoresPerServerRolesAndExpiresAfterTtl(): void
+    {
+        $db = (new ReflectionClass(Database::class))->newInstanceWithoutConstructor();
+        $queue = new ModerationQueue(
+            new PendingRequests(),
+            static function (): void {},
+            static function (): void {},
+        );
+        $events = new DiscordEvents($db, $queue);
+
+        $this->assertSame(null, $events->lookupMemberRoles('100', '200', 1000.0));
+
+        $events->rememberMemberRoles('100', '200', ['role-mod', 'role-vip'], 1000.0);
+        $this->assertSame(['role-mod', 'role-vip'], $events->lookupMemberRoles('100', '200', 1500.0));
+        // Different server never shares cached roles for the same user ID
+        $this->assertSame(null, $events->lookupMemberRoles('101', '200', 1500.0));
+
+        // Expires after 900 seconds
+        $this->assertSame(null, $events->lookupMemberRoles('100', '200', 1900.1));
     }
 }

@@ -91,6 +91,9 @@ final class ModerationQueueTest extends TestCase
         $this->assertSame(true, in_array('quiet-1', $checked, true));
         $this->assertSame(false, in_array('raid-1', $checked, true));
         $this->assertSame(true, in_array('raid-2', $checked, true));
+        // Cached raid messages are capped at MAX_LOCAL_PER_TICK per tick so heartbeats are never starved
+        $this->assertSame(ModerationQueue::MAX_LOCAL_PER_TICK, count($checked));
+        $this->assertSame(ModerationQueue::MAX_WAITING - ModerationQueue::MAX_LOCAL_PER_TICK, $queue->waitingCount());
     }
 
     public function testMessagesWaitingLongerThan15SecondsAreSkipped(): void
@@ -143,6 +146,31 @@ final class ModerationQueueTest extends TestCase
         $this->assertSame(1, $built);
         $this->assertSame(['boom'], $errors);
         $this->assertSame(0, $requests->delayedCount());
+    }
+
+    public function testPendingRequestsCapsDelayedRetryQueueAndCallsOnErrorOnEviction(): void
+    {
+        $now = 3000.0;
+        $requests = new PendingRequests(static function () use (&$now): float {
+            return $now;
+        });
+        $evicted = 0;
+
+        for ($i = 0; $i < PendingRequests::MAX_DELAYED + 5; $i++) {
+            $requests->sendAfter(
+                5.0,
+                static fn(): \CurlHandle => throw new RuntimeException('never built'),
+                static function (): void {},
+                static function (\Throwable $error) use (&$evicted): void {
+                    if (str_contains($error->getMessage(), 'queue full')) {
+                        $evicted++;
+                    }
+                },
+            );
+        }
+
+        $this->assertSame(PendingRequests::MAX_DELAYED, $requests->delayedCount());
+        $this->assertSame(5, $evicted);
     }
 
     public function testWarmUpSkipsUnknownModelsCleanlyWithoutAffectingQueueOrCache(): void

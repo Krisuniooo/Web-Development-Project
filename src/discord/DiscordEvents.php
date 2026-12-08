@@ -26,6 +26,9 @@ final class DiscordEvents
     private const PLATFORM = 'discord';
     // skip replayed messages older than this so reconnects never produce confusing delayed moderation
     public const MAX_MESSAGE_AGE_SECONDS = 15;
+    // bounded LRU cache of member role IDs so partial MESSAGE_UPDATE edits never lose exempt-role/admin checks
+    private const MEMBER_ROLES_CACHE_SIZE = 2048;
+    private const MEMBER_ROLES_TTL_SECONDS = 900;
 
     private ?ServerRepository $servers = null;
     private ?ChannelRepository $channels = null;
@@ -34,9 +37,14 @@ final class DiscordEvents
     private ?string $botUserId = null;
     private array $defaults;
     private DiscordAdministrators $administrators;
+    /** @var array<string, array{roles: list<string>, expiresAt: float}> keyed by "serverId:authorId" */
+    private array $memberRoles = [];
 
-    public function __construct(private Database $database, private ModerationQueue $queue)
-    {
+    public function __construct(
+        private Database $database,
+        private ModerationQueue $queue,
+        private ?DiscordBotClient $botClient = null,
+    ) {
         $this->defaults = Config::load('channel-defaults');
         $this->administrators = new DiscordAdministrators();
     }
@@ -69,6 +77,7 @@ final class DiscordEvents
             $this->botUserId = is_string($data['user']['id'] ?? null) ? $data['user']['id'] : null;
             // every server comes again after READY, and one the bot left meanwhile does not
             $this->administrators->forgetAll();
+            $this->memberRoles = [];
 
             // READY lists every server the bot is on; one missing here was left while the bot was offline
             $kept = array_filter(
@@ -192,10 +201,22 @@ final class DiscordEvents
             return;
         }
 
-        // a message carries its author's roles on the server
-        $roleIds = is_array($message['member']['roles'] ?? null) ? array_filter($message['member']['roles'], 'is_string') : [];
+        // MESSAGE_CREATE includes member.roles, while partial MESSAGE_UPDATE payloads often omit member entirely.
+        $hasInlineRoles = is_array($message['member']['roles'] ?? null);
+        $roleIds = null;
 
-        if ($this->isExempt($serverId, ['user' => ['id' => $authorId], 'roles' => $roleIds])) {
+        if ($hasInlineRoles) {
+            $roleIds = array_values(array_filter($message['member']['roles'], 'is_string'));
+            $this->rememberMemberRoles($serverId, $authorId, $roleIds);
+        } elseif ($isEdit) {
+            $roleIds = $this->lookupMemberRoles($serverId, $authorId);
+        } else {
+            $roleIds = [];
+        }
+
+        $exempt = $this->evaluateExemption($serverId, $authorId, $roleIds, $isEdit);
+
+        if ($exempt) {
             return;
         }
 
@@ -213,12 +234,13 @@ final class DiscordEvents
     }
 
     /**
-     * Whether the server's settings tell the bot to leave this author alone: someone with a role chosen in the panel,
-     * or the owner and administrators while that is turned on. Their messages never reach the model.
+     * Checks whether the author is exempt, fetching live member roles on partial MESSAGE_UPDATE edits
+     * when roles were omitted and the server has active admin or role exemptions (failing closed on API error
+     * so an exempt moderator/admin edit is never wrongly moderated).
      *
-     * @param array $member with the user and the role ids
+     * @param list<string>|null $roleIds
      */
-    private function isExempt(string $serverId, array $member): bool
+    private function evaluateExemption(string $serverId, string $authorId, ?array $roleIds, bool $isEdit): bool
     {
         $exemptions = $this->servers()->findExemptions(self::PLATFORM, $serverId);
 
@@ -226,11 +248,69 @@ final class DiscordEvents
             return false;
         }
 
-        if (array_intersect($member['roles'], $exemptions['roleIds']) !== []) {
+        // Owners match without needing role IDs
+        if ($exemptions['admins'] && $this->administrators->includes($serverId, ['user' => ['id' => $authorId], 'roles' => $roleIds ?? []])) {
             return true;
         }
 
-        return $exemptions['admins'] && $this->administrators->includes($serverId, $member);
+        if ($roleIds === null && $isEdit && ($exemptions['admins'] || $exemptions['roleIds'] !== [])) {
+            if ($this->botClient === null) {
+                Log::line("Skipped partial edit on server $serverId: member roles missing and no bot client to verify exemptions");
+                return true;
+            }
+
+            try {
+                $roleIds = $this->botClient->fetchMemberRoleIds($serverId, $authorId);
+                $this->rememberMemberRoles($serverId, $authorId, $roleIds);
+            } catch (RuntimeException $error) {
+                Log::line("Skipped partial edit on server $serverId: could not verify member exemptions (" . strtok($error->getMessage(), "\n") . ')');
+                return true;
+            }
+        }
+
+        $effectiveRoles = $roleIds ?? [];
+
+        if (array_intersect($effectiveRoles, $exemptions['roleIds']) !== []) {
+            return true;
+        }
+
+        return $exemptions['admins'] && $this->administrators->includes($serverId, ['user' => ['id' => $authorId], 'roles' => $effectiveRoles]);
+    }
+
+    /** @param list<string> $roleIds */
+    public function rememberMemberRoles(string $serverId, string $authorId, array $roleIds, ?float $now = null): void
+    {
+        $key = $serverId . ':' . $authorId;
+        unset($this->memberRoles[$key]);
+        $this->memberRoles[$key] = [
+            'roles' => array_values($roleIds),
+            'expiresAt' => ($now ?? microtime(true)) + self::MEMBER_ROLES_TTL_SECONDS,
+        ];
+
+        while (count($this->memberRoles) > self::MEMBER_ROLES_CACHE_SIZE) {
+            array_shift($this->memberRoles);
+        }
+    }
+
+    /** @return list<string>|null */
+    public function lookupMemberRoles(string $serverId, string $authorId, ?float $now = null): ?array
+    {
+        $key = $serverId . ':' . $authorId;
+
+        if (!isset($this->memberRoles[$key])) {
+            return null;
+        }
+
+        $entry = $this->memberRoles[$key];
+        unset($this->memberRoles[$key]);
+
+        if ($entry['expiresAt'] <= ($now ?? microtime(true))) {
+            return null;
+        }
+
+        $this->memberRoles[$key] = $entry;
+
+        return $entry['roles'];
     }
 
     /**

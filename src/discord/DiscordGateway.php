@@ -19,6 +19,8 @@ final class DiscordGateway
 {
     // Discord's own address, with the same version as the API in DiscordClient
     public const URL = 'wss://gateway.discord.gg/?v=10&encoding=json';
+    // Close code 1000/1001 invalidates the Discord Gateway session immediately; 4000 preserves it for OP 6 RESUME.
+    public const CLOSE_RESUMABLE = 4000;
 
     // server events, such as joining or leaving a server
     private const INTENT_GUILDS = 1 << 0;
@@ -296,8 +298,14 @@ final class DiscordGateway
 
             throw $error;
         } finally {
-            $socket->close();
+            $socket->close(self::closeCode($this->sessionId));
         }
+    }
+
+    /** Uses a non-1000/1001 close code whenever the session is retained so Discord allows OP 6 RESUME. */
+    public static function closeCode(?string $sessionId): int
+    {
+        return $sessionId !== null && $sessionId !== '' ? self::CLOSE_RESUMABLE : WebSocketClient::CLOSE_NORMAL;
     }
 
     private function clearSession(): void
