@@ -28,6 +28,8 @@ final class ModerationEvent
         private ?string $failure = null,
         // whether a moderator marked this decision as a false positive
         private bool $isWrong = false,
+        // language used by the model when this event was recorded (nullable for legacy rows)
+        private ?string $language = null,
     ) {
     }
 
@@ -109,5 +111,10 @@ final class ModerationEvent
     public function isWrong(): bool
     {
         return $this->isWrong;
+    }
+
+    public function getLanguage(): ?string
+    {
+        return $this->language;
     }
 }

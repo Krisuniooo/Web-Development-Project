@@ -379,6 +379,8 @@ abstract class Moderator
                 $score,
                 null,
                 $failure === null ? null : mb_substr($failure, 0, self::FAILURE_LENGTH),
+                false,
+                is_string($settings['language'] ?? null) ? $settings['language'] : null,
             ));
         } catch (Throwable $error) {
             $this->pdo = null;

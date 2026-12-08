@@ -302,7 +302,7 @@ final class ModerationEventRepository
         $params = [];
 
         if ($language !== null) {
-            $conditions[] = 'channels.language = CAST(:language AS chat_language)';
+            $conditions[] = 'COALESCE(moderation_events.language, channels.language) = CAST(:language AS chat_language)';
             $params['language'] = $language;
         }
 
@@ -318,7 +318,7 @@ final class ModerationEventRepository
                     CAST(moderation_events.level AS TEXT) AS level,
                     moderation_events.model,
                     moderation_events.score,
-                    CAST(channels.language AS TEXT) AS language
+                    CAST(COALESCE(moderation_events.language, channels.language) AS TEXT) AS language
              FROM moderation_events
              JOIN channels ON channels.id = moderation_events.channel_id
              WHERE ' . implode(' AND ', $conditions) . '
@@ -343,10 +343,10 @@ final class ModerationEventRepository
         $statement = $this->pdo->prepare(
             'INSERT INTO moderation_events (
                 channel_id, platform_channel_id, channel_name, platform_message_id, author_platform_id, author_name,
-                category, level, model, action, content, score, failure
+                category, level, model, language, action, content, score, failure
              ) VALUES (
                 :channel_id, :platform_channel_id, :channel_name, :platform_message_id, :author_platform_id, :author_name,
-                :category, :level, :model, :action, :content, :score, :failure
+                :category, :level, :model, :language, :action, :content, :score, :failure
              )',
         );
         $statement->execute([
@@ -359,6 +359,7 @@ final class ModerationEventRepository
             'category' => $event->getCategory(),
             'level' => $event->getLevel(),
             'model' => $event->getModel(),
+            'language' => $event->getLanguage(),
             'action' => $event->getAction(),
             'content' => $event->getContent(),
             'score' => $event->getScore(),
@@ -402,6 +403,7 @@ final class ModerationEventRepository
             new DateTimeImmutable($row['created_at']),
             $row['failure'],
             (bool) ($row['is_wrong'] ?? false),
+            is_string($row['language'] ?? null) ? $row['language'] : null,
         );
     }
 }
