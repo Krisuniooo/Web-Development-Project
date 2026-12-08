@@ -57,6 +57,51 @@ docker compose exec -T php php bin/doctor.php
 
 Aplikacja działa pod adresem http://localhost:8080. Przy starcie usługa `migrate` przygotowuje autoloader Composera i wykonuje migracje schematu, a pozostałe usługi czekają na jej zakończenie. Przy pierwszym uruchomieniu kontenery `basal-mini` i `basal-pico` pobierają pliki GGUF z Hugging Face do wolumenu `basal-models`.
 
+### Modele AI: CPU, NVIDIA GPU i macOS (Apple Silicon)
+
+#### 1. CPU — domyślny tryb (Windows, Linux / VPS bez GPU, macOS)
+```shell
+docker compose up --build -d
+```
+Działa identycznie na każdym systemie (`x86_64` oraz `arm64`, bez sterowników GPU). Bot wysyła domyślnie do `2` równoległych zapytań do modelu (`MODERATION_PARALLEL_REQUESTS=2`).
+
+#### 2. NVIDIA GPU (Windows z Docker Desktop + WSL2 lub Linux z NVIDIA Container Toolkit)
+```shell
+docker compose -f docker-compose.yaml -f docker-compose.gpu.yaml up --build -d
+```
+Nakładka `docker-compose.gpu.yaml` buduje obrazy z `docker/basal/Dockerfile.gpu` (wheel `cu124` dla `llama-cpp-python`) na tych samych przypiętych plikach `Q8_0.gguf`. Wyniki modelu na GPU są zbliżone do wyników na CPU, ale nie identyczne, a progi w `config/moderation.php` zmierzono na CPU, więc przy stałej pracy na GPU trzeba je zmierzyć ponownie (`bin/measure.php`).
+
+Bot dalej wysyła 2 zapytania naraz: `--mode gguf` liczy jedno zapytanie naraz, więc więcej równoległych zapytań nie przyspiesza GPU (RTX 3060: mini około 1000 wiadomości/min), a tylko wydłuża czas jednej wiadomości.
+
+- Przy starcie kontenera skrypt powłoki `docker/basal/entrypoint.sh` sprawdza wolny VRAM przez `nvidia-smi`:
+  - `basal-mini` wymaga domyślnie **2500 MiB** (`BASAL_MINI_MIN_VRAM_MB`),
+  - `basal-pico` startuje dopiero po załadowaniu `basal-mini` (`condition: service_healthy`) i sprawdza pozostały wolny VRAM — wymaga **1000 MiB** (`BASAL_PICO_MIN_VRAM_MB`).
+- Jeśli karta jest chwilowo zajęta (np. uruchomiona gra) albo GPU nie ma wystarczającej ilości wolnej pamięci, dany kontener automatycznie ustawia `CUDA_VISIBLE_DEVICES=""` i bezpiecznie spada na CPU bez błędu OOM. Możesz też wymusić tryb zmienną `BASAL_DEVICE=cuda` albo `BASAL_DEVICE=cpu`.
+
+#### 3. macOS z procesorami Apple Silicon (M1 / M2 / M3 / M4)
+Docker na macOS uruchamia kontenery w maszynie wirtualnej Linuxa bez dostępu do GPU (Metal), więc zwykłe `docker compose up --build -d` liczy modele na CPU (`arm64`).
+
+Żeby wykorzystać GPU z serii M, uruchom `basal-serve` natywnie na macOS poza Dockerem (np. na portach `8001` i `8002`). W trybie `--mode gguf` model liczy `llama-cpp-python`, które na Apple Silicon używa Metal; MLX nie jest potrzebne.
+
+```shell
+# raz: te same wersje co w docker/basal/Dockerfile, llama-cpp-python w wersji z Metal
+pip install llama-cpp-python==0.3.36 --only-binary llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/metal
+pip install "basal @ https://github.com/rkinas/basal/archive/refs/tags/v2.4.1.tar.gz"
+
+# każdy model w osobnym terminalu:
+basal-serve --model Remek/basal-2.0-mini-GGUF --revision 162d336b27b29939ea0978c925492752f8d1b7c7 --mode gguf --gguf "$(hf download Remek/basal-2.0-mini-GGUF basal-2.0-mini-Q8_0.gguf --revision 162d336b27b29939ea0978c925492752f8d1b7c7 --quiet)" --host 127.0.0.1 --port 8001
+basal-serve --model Remek/basal-omni-pico-GGUF --revision c125629c09ca8fcaa62113e0f12ba5abc5e14896 --mode gguf --gguf "$(hf download Remek/basal-omni-pico-GGUF basal-omni-pico-Q8_0.gguf --revision c125629c09ca8fcaa62113e0f12ba5abc5e14896 --quiet)" --host 127.0.0.1 --port 8002
+```
+
+Następnie w `.env` wskaż Dockerowi lokalnego hosta i uruchom stos bez kontenerów CPU Basala:
+```env
+BASAL_MINI_URL=http://host.docker.internal:8001
+BASAL_PICO_URL=http://host.docker.internal:8002
+```
+```shell
+docker compose up --build -d --scale basal-mini=0 --scale basal-pico=0
+```
+
 ## Discord
 
 Logowanie do panelu i bot wymagają aplikacji w [Discord Developer Portal](https://discord.com/developers/applications). W `.env` uzupełnij:
