@@ -6,7 +6,7 @@ declare(strict_types=1);
 // for how long or who gets it needs a change here too, with a new date.
 // A block is a paragraph, or a list of points; {app}, {operator} and {contact} come from config/app.php.
 return [
-    'updated' => '2026-12-06',
+    'updated' => '2026-12-08',
     'pl' => [
         [
             'heading' => 'Kto odpowiada za Twoje dane',
@@ -46,7 +46,7 @@ return [
         [
             'heading' => 'Dane serwerów i kanałów',
             'blocks' => [
-                'O serwerach i kanałach podłączonych do bota zapisujemy identyfikator, nazwę, status obecności bota (a na Twitchu informację, czy bot jest moderatorem) oraz ustawienia podłączonych kanałów i wyjątki ról na Discordzie. Tokeny własnego konta bota Twitcha przechowujemy w bazie zaszyfrowane.',
+                'O serwerach i kanałach podłączonych do bota zapisujemy identyfikator, nazwę, status obecności bota (a na Twitchu informację, czy bot jest moderatorem), ustawienia podłączonych kanałów, wyjątki ról na Discordzie oraz — wyłącznie jeśli administrator serwera dobrowolnie go wpisze — adres e-mail i język do cotygodniowych podsumowań statystyk (można je w każdej chwili wyłączyć, czyszcząc pole w zakładce Przegląd). Tokeny własnego konta bota Twitcha przechowujemy w bazie zaszyfrowane.',
             ],
         ],
         [
@@ -144,7 +144,7 @@ return [
         [
             'heading' => 'Data about servers and channels',
             'blocks' => [
-                'For connected servers and channels, we store their ID, name, whether the bot is still active there (and on Twitch whether the bot is a moderator), connected channels with their settings, and Discord role exemptions. The Twitch bot\'s own account tokens are stored encrypted in the database.',
+                'For connected servers and channels, we store their ID, name, whether the bot is still active there (and on Twitch whether the bot is a moderator), connected channels with their settings, Discord role exemptions, and — only if a server manager explicitly opts in — an email address and language for weekly statistics summaries (which can be removed anytime by clearing the field on the Overview tab). The Twitch bot\'s own account tokens are stored encrypted in the database.',
             ],
         ],
         [

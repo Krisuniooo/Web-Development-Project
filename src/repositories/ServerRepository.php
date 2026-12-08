@@ -195,6 +195,102 @@ final class ServerRepository
     }
 
     /**
+     * Weekly email summary settings for one server, or null when the server is not saved.
+     *
+     * @return array{email: ?string, language: string, sentAt: ?string}|null
+     */
+    public function findReportSettings(string $platform, string $platformServerId): ?array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT report_email, CAST(report_language AS TEXT) AS report_language,
+                    to_char(report_sent_at AT TIME ZONE \'UTC\', \'YYYY-MM-DD HH24:MI\') AS sent_at
+             FROM servers
+             WHERE platform = :platform AND platform_server_id = :platform_server_id',
+        );
+        $statement->execute([
+            'platform' => $platform,
+            'platform_server_id' => $platformServerId,
+        ]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        if ($row === false) {
+            return null;
+        }
+
+        return [
+            'email' => is_string($row['report_email']) && $row['report_email'] !== '' ? $row['report_email'] : null,
+            'language' => (string) $row['report_language'],
+            'sentAt' => is_string($row['sent_at']) ? $row['sent_at'] : null,
+        ];
+    }
+
+    /** Saves or clears (when $email is null) the weekly email summary settings for a server. */
+    public function saveReportSettings(string $platform, string $platformServerId, ?string $email, string $language): bool
+    {
+        $statement = $this->pdo->prepare(
+            'UPDATE servers
+             SET report_email = :email,
+                 report_language = CAST(:language AS chat_language)
+             WHERE platform = :platform AND platform_server_id = :platform_server_id',
+        );
+        $statement->bindValue('email', $email, $email === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+        $statement->bindValue('language', $language);
+        $statement->bindValue('platform', $platform);
+        $statement->bindValue('platform_server_id', $platformServerId);
+        $statement->execute();
+
+        return $statement->rowCount() === 1;
+    }
+
+    /** Records that the weekly email summary was just sent for this server. */
+    public function markReportSent(string $platform, string $platformServerId): void
+    {
+        $statement = $this->pdo->prepare(
+            'UPDATE servers SET report_sent_at = now()
+             WHERE platform = :platform AND platform_server_id = :platform_server_id',
+        );
+        $statement->execute([
+            'platform' => $platform,
+            'platform_server_id' => $platformServerId,
+        ]);
+    }
+
+    /**
+     * Active servers subscribed to weekly email summaries that are due to receive one.
+     *
+     * @return list<array{platform: string, platformServerId: string, name: string, email: string, language: string}>
+     */
+    public function findDueForWeeklyReport(int $cooldownDays = 6, bool $force = false): array
+    {
+        $dueClause = $force
+            ? ''
+            : ' AND (report_sent_at IS NULL OR report_sent_at < now() - make_interval(days => :days))';
+        $statement = $this->pdo->prepare(
+            "SELECT platform, platform_server_id, name, report_email, CAST(report_language AS TEXT) AS report_language
+             FROM servers
+             WHERE status = 'active' AND report_email IS NOT NULL$dueClause
+             ORDER BY id",
+        );
+
+        if (!$force) {
+            $statement->bindValue('days', $cooldownDays, PDO::PARAM_INT);
+        }
+
+        $statement->execute();
+
+        return array_map(
+            static fn(array $row): array => [
+                'platform' => (string) $row['platform'],
+                'platformServerId' => (string) $row['platform_server_id'],
+                'name' => (string) $row['name'],
+                'email' => (string) $row['report_email'],
+                'language' => (string) $row['report_language'],
+            ],
+            $statement->fetchAll(PDO::FETCH_ASSOC),
+        );
+    }
+
+    /**
      * Deletes the servers the bot left more than $days ago, and with them their channels, rules and events.
      * Returns how many servers it deleted.
      */

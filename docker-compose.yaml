@@ -62,6 +62,12 @@ services:
       context: .
       dockerfile: docker/php/Dockerfile
     env_file: .env
+    # default to the bundled Mailpit container when SMTP_* is omitted from an older .env (explicit SMTP_HOST= still disables it)
+    environment:
+      SMTP_HOST: ${SMTP_HOST-mailpit}
+      SMTP_PORT: ${SMTP_PORT-1025}
+      SMTP_FROM: ${SMTP_FROM-noreply@chatwarden.example}
+      SMTP_ENCRYPTION: ${SMTP_ENCRYPTION-none}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -113,14 +119,19 @@ services:
     networks:
       - pg-network
 
-  # runs bin/cleanup.php every day at 03:15 UTC
+  # runs bin/cleanup.php daily at 03:15 UTC and bin/send-reports.php every Monday at 08:00 UTC
   cron:
     build:
       context: .
       dockerfile: docker/php/Dockerfile
     # cron keeps no output of its jobs, so it is sent to the container's log: docker compose logs cron
-    command: ["sh", "-c", "echo '15 3 * * * cd /app && php bin/cleanup.php > /proc/1/fd/1 2>&1' | crontab - && exec crond -f"]
+    command: ["sh", "-c", "printf '15 3 * * * cd /app && php bin/cleanup.php > /proc/1/fd/1 2>&1\\n0 8 * * 1 cd /app && php bin/send-reports.php > /proc/1/fd/1 2>&1\\n' | crontab - && exec crond -f"]
     env_file: .env
+    environment:
+      SMTP_HOST: ${SMTP_HOST-mailpit}
+      SMTP_PORT: ${SMTP_PORT-1025}
+      SMTP_FROM: ${SMTP_FROM-noreply@chatwarden.example}
+      SMTP_ENCRYPTION: ${SMTP_ENCRYPTION-none}
     depends_on:
       migrate:
         condition: service_completed_successfully

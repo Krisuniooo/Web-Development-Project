@@ -71,13 +71,13 @@ docker compose exec db psql -U app -d app -c "DELETE FROM bot_accounts WHERE pla
 | `server`, `php` | strona i panel (nginx + PHP-FPM) | http://localhost:8080 (`healthcheck`) |
 | `discord-bot` | bot Discorda (`docker compose logs -f discord-bot`) | heartbeat w `service_status` |
 | `twitch-bot` | bot Twitcha (`docker compose logs -f twitch-bot`) | heartbeat w `service_status` |
-| `cron` | codzienne czyszczenie o 03:15 UTC (`bin/cleanup.php`) | `docker compose logs cron` |
+| `cron` | codzienne czyszczenie o 03:15 UTC (`bin/cleanup.php`) i poniedziałkowe podsumowania e-mail o 08:00 UTC (`bin/send-reports.php`) | `docker compose logs cron` |
 | `basal-mini` | model PL + EN (`Basal-2.0-mini` GGUF), sieć wewnętrzna | `/health` (`healthcheck`) |
 | `basal-pico` | szybszy model EN (`Basal-omni-pico` GGUF), sieć wewnętrzna | `/health` (`healthcheck`) |
 | `migrate` | jednorazowo przy starcie: autoloader + migracje SQL | — |
 | `db` | PostgreSQL 18, schemat w `database/migrations/` | `127.0.0.1:5433` (`pg_isready`) |
 | `pgadmin-wdpai` | pgAdmin (tylko localhost) | http://localhost:5050 |
-| `mailpit` | lokalna skrzynka testowa (tylko localhost) | http://localhost:8025 |
+| `mailpit` | lokalna skrzynka testowa SMTP (`SMTP_HOST=mailpit`, port `1025`, tylko localhost) | http://localhost:8025 |
 
 ## Bezpieczeństwo i prywatność
 
@@ -137,8 +137,12 @@ docker compose -p chatwarden-test -f docker-compose.test.yaml down -v
 ```
 Testy jednostkowe w `tests/*Test.php` działają bez zewnętrznych zależności, bazy i sieci. Testy przeglądarkowe w `tests/e2e/run.mjs` uruchamiają headless Chrome/Edge (`playwright-core`) przeciwko izolowanemu stosowi `docker-compose.test.yaml` z lekkim serwerem atrapowym `tests/e2e/fake-server.mjs` (Discord i Twitch OAuth/API + `basal-serve`, z obsługą symulacji awarii i wygasłych tokenów). GitHub Actions (`.github/workflows/ci.yml`) przy każdym pushu i PR uruchamia lint PHP, `php bin/test.php` oraz pełną paczkę E2E (w tym weryfikację braku poziomego przewijania przy 320 px w EN i PL).
 
-### Ręczne uruchomienie czyszczenia (cron)
+### Ręczne uruchomienie czyszczenia i wysyłki podsumowań (cron)
 ```shell
 docker compose exec -T php php bin/cleanup.php --dry-run
 docker compose exec -T php php bin/cleanup.php
+
+# podgląd i wymuszenie wysyłki cotygodniowych raportów e-mail (lokalnie trafiają do Mailpit: http://localhost:8025)
+docker compose exec -T php php bin/send-reports.php --dry-run
+docker compose exec -T php php bin/send-reports.php --force
 ```
