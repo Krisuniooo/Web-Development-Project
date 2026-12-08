@@ -3,7 +3,6 @@
 --   docker compose exec php php bin/create-admin.php admin
 -- Import into an empty database:
 --   docker compose exec -T db psql -U app -d app -v ON_ERROR_STOP=1 < database/dump.sql
-
 --
 -- PostgreSQL database dump
 --
@@ -213,6 +212,10 @@ CREATE TABLE public.servers (
     report_email text,
     report_language public.chat_language DEFAULT 'en'::public.chat_language NOT NULL,
     report_sent_at timestamp with time zone,
+    report_email_verified_at timestamp with time zone,
+    report_verify_token_hash text,
+    report_verify_sent_at timestamp with time zone,
+    report_verify_expires_at timestamp with time zone,
     CONSTRAINT servers_report_email_non_empty CHECK (((report_email IS NULL) OR (length(TRIM(BOTH FROM report_email)) > 0)))
 );
 
@@ -439,23 +442,11 @@ ALTER TABLE ONLY public.bug_reports ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
--- Data for Name: admin_users; Type: TABLE DATA; Schema: public; Owner: -
---
-
-
-
---
--- Data for Name: bot_accounts; Type: TABLE DATA; Schema: public; Owner: -
---
-
-
-
---
 -- Data for Name: bug_reports; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.bug_reports VALUES (1, 1, '200000000000000001', 'DemoMod', 'Edited phishing link took 4 seconds to delete', 'A member edited a clean message into a crypto giveaway link on #general. The bot removed it after a brief delay.', NULL, '2026-12-07 19:15:00+00', 'open', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.bug_reports VALUES (2, 2, '900000001', 'DemoStreamer', 'Twitch /mod reminder shown after re-modding bot', 'Reminder cleared automatically after the next 60-second moderator sync cycle.', NULL, '2026-12-06 11:30:00+00', 'resolved', '2026-12-08 17:34:22.110301+00');
+INSERT INTO public.bug_reports VALUES (1, 1, '200000000000000001', 'DemoMod', 'Edited phishing link took 4 seconds to delete', 'A member edited a clean message into a crypto giveaway link on #general. The bot removed it after a brief delay.', NULL, '2026-12-07 19:15:00+00', 'open', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.bug_reports VALUES (2, 2, '900000001', 'DemoStreamer', 'Twitch /mod reminder shown after re-modding bot', 'Reminder cleared automatically after the next 60-second moderator sync cycle.', NULL, '2026-12-06 11:30:00+00', 'resolved', '2026-12-08 18:03:19.536129+00');
 
 
 --
@@ -478,27 +469,27 @@ INSERT INTO public.channel_checks VALUES (2, '2026-12-07', 95);
 -- Data for Name: channel_rules; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.channel_rules VALUES (1, 'racism', 'balanced', 'timeout', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (1, 'harassment', 'balanced', 'delete', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (1, 'profanity', 'relaxed', 'flag', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (1, 'scam', 'balanced', 'delete', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (2, 'racism', 'balanced', 'timeout', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (2, 'harassment', 'balanced', 'delete', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (2, 'profanity', 'relaxed', 'flag', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (2, 'scam', 'balanced', 'delete', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (3, 'racism', 'balanced', 'timeout', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (3, 'harassment', 'balanced', 'delete', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (3, 'profanity', 'relaxed', 'flag', '2026-12-08 17:34:22.110301+00');
-INSERT INTO public.channel_rules VALUES (3, 'scam', 'balanced', 'delete', '2026-12-08 17:34:22.110301+00');
+INSERT INTO public.channel_rules VALUES (1, 'racism', 'balanced', 'timeout', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (1, 'harassment', 'balanced', 'delete', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (1, 'profanity', 'relaxed', 'flag', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (1, 'scam', 'balanced', 'delete', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (2, 'racism', 'balanced', 'timeout', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (2, 'harassment', 'balanced', 'delete', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (2, 'profanity', 'relaxed', 'flag', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (2, 'scam', 'balanced', 'delete', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (3, 'racism', 'balanced', 'timeout', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (3, 'harassment', 'balanced', 'delete', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (3, 'profanity', 'relaxed', 'flag', '2026-12-08 18:03:19.536129+00');
+INSERT INTO public.channel_rules VALUES (3, 'scam', 'balanced', 'delete', '2026-12-08 18:03:19.536129+00');
 
 
 --
 -- Data for Name: channels; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.channels OVERRIDING SYSTEM VALUE VALUES (1, 1, 1, '500000000000000001', 'general', 'basal-mini', 'pl', 'active', '2026-12-08 17:34:22.110301+00', '2026-12-08 17:34:22.110301+00', 600, 3, 60);
-INSERT INTO public.channels OVERRIDING SYSTEM VALUE VALUES (2, 1, 2, '500000000000000002', 'english-chat', 'basal-pico', 'en', 'active', '2026-12-08 17:34:22.110301+00', '2026-12-08 17:34:22.110301+00', 300, 2, 1440);
-INSERT INTO public.channels OVERRIDING SYSTEM VALUE VALUES (3, 2, 1, '900000001', 'DemoStreamer', 'basal-mini', 'en', 'active', '2026-12-08 17:34:22.110301+00', '2026-12-08 17:34:22.110301+00', 600, 0, 60);
+INSERT INTO public.channels OVERRIDING SYSTEM VALUE VALUES (1, 1, 1, '500000000000000001', 'general', 'basal-mini', 'pl', 'active', '2026-12-08 18:03:19.536129+00', '2026-12-08 18:03:19.536129+00', 600, 3, 60);
+INSERT INTO public.channels OVERRIDING SYSTEM VALUE VALUES (2, 1, 2, '500000000000000002', 'english-chat', 'basal-pico', 'en', 'active', '2026-12-08 18:03:19.536129+00', '2026-12-08 18:03:19.536129+00', 300, 2, 1440);
+INSERT INTO public.channels OVERRIDING SYSTEM VALUE VALUES (3, 2, 1, '900000001', 'DemoStreamer', 'basal-mini', 'en', 'active', '2026-12-08 18:03:19.536129+00', '2026-12-08 18:03:19.536129+00', 600, 0, 60);
 
 
 --
@@ -517,19 +508,20 @@ INSERT INTO public.moderation_events OVERRIDING SYSTEM VALUE VALUES (6, 1, '5000
 -- Data for Name: schema_migrations; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.schema_migrations VALUES ('0001_initial_schema', '2026-12-08 17:34:21.449236+00');
-INSERT INTO public.schema_migrations VALUES ('0002_moderation_exemptions', '2026-12-08 17:34:21.493252+00');
-INSERT INTO public.schema_migrations VALUES ('0003_bot_accounts', '2026-12-08 17:34:21.550616+00');
-INSERT INTO public.schema_migrations VALUES ('0004_bot_moderator', '2026-12-08 17:34:21.607705+00');
-INSERT INTO public.schema_migrations VALUES ('0005_channel_timeout', '2026-12-08 17:34:21.653405+00');
-INSERT INTO public.schema_migrations VALUES ('0006_escalation', '2026-12-08 17:34:21.690538+00');
-INSERT INTO public.schema_migrations VALUES ('0007_event_feedback', '2026-12-08 17:34:21.741095+00');
-INSERT INTO public.schema_migrations VALUES ('0008_log_filter_indexes', '2026-12-08 17:34:21.791112+00');
-INSERT INTO public.schema_migrations VALUES ('0009_weekly_reports', '2026-12-08 17:34:21.849854+00');
-INSERT INTO public.schema_migrations VALUES ('0010_scam_category', '2026-12-08 17:34:21.899009+00');
-INSERT INTO public.schema_migrations VALUES ('0011_bug_reports', '2026-12-08 17:34:21.95136+00');
-INSERT INTO public.schema_migrations VALUES ('0012_admin_panel', '2026-12-08 17:34:22.007593+00');
-INSERT INTO public.schema_migrations VALUES ('0013_admin_hardening', '2026-12-08 17:34:22.065709+00');
+INSERT INTO public.schema_migrations VALUES ('0001_initial_schema', '2026-12-08 18:03:18.081932+00');
+INSERT INTO public.schema_migrations VALUES ('0002_moderation_exemptions', '2026-12-08 18:03:18.173963+00');
+INSERT INTO public.schema_migrations VALUES ('0003_bot_accounts', '2026-12-08 18:03:18.261128+00');
+INSERT INTO public.schema_migrations VALUES ('0004_bot_moderator', '2026-12-08 18:03:18.353554+00');
+INSERT INTO public.schema_migrations VALUES ('0005_channel_timeout', '2026-12-08 18:03:18.438231+00');
+INSERT INTO public.schema_migrations VALUES ('0006_escalation', '2026-12-08 18:03:18.531209+00');
+INSERT INTO public.schema_migrations VALUES ('0007_event_feedback', '2026-12-08 18:03:18.833374+00');
+INSERT INTO public.schema_migrations VALUES ('0008_log_filter_indexes', '2026-12-08 18:03:18.905667+00');
+INSERT INTO public.schema_migrations VALUES ('0009_weekly_reports', '2026-12-08 18:03:18.992632+00');
+INSERT INTO public.schema_migrations VALUES ('0010_scam_category', '2026-12-08 18:03:19.093018+00');
+INSERT INTO public.schema_migrations VALUES ('0011_bug_reports', '2026-12-08 18:03:19.158975+00');
+INSERT INTO public.schema_migrations VALUES ('0012_admin_panel', '2026-12-08 18:03:19.250895+00');
+INSERT INTO public.schema_migrations VALUES ('0013_admin_hardening', '2026-12-08 18:03:19.404354+00');
+INSERT INTO public.schema_migrations VALUES ('0014_report_verification_and_limits', '2026-12-08 18:03:19.470358+00');
 
 
 --
@@ -543,8 +535,8 @@ INSERT INTO public.server_exempt_roles VALUES (1, '400000000000000002');
 -- Data for Name: servers; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.servers OVERRIDING SYSTEM VALUE VALUES (1, 'discord', '300000000000000001', 'Demo Community', 'active', '2026-12-08 17:34:22.110301+00', '2026-12-08 17:34:22.110301+00', true, NULL, 'demo-reports@example.com', 'pl', NULL);
-INSERT INTO public.servers OVERRIDING SYSTEM VALUE VALUES (2, 'twitch', '900000001', 'DemoStreamer', 'active', '2026-12-08 17:34:22.110301+00', '2026-12-08 17:34:22.110301+00', true, true, NULL, 'en', NULL);
+INSERT INTO public.servers OVERRIDING SYSTEM VALUE VALUES (1, 'discord', '300000000000000001', 'Demo Community', 'active', '2026-12-08 18:03:19.536129+00', '2026-12-08 18:03:19.536129+00', true, NULL, 'demo-reports@example.com', 'pl', NULL, '2026-12-06 10:00:00+00', NULL, NULL, NULL);
+INSERT INTO public.servers OVERRIDING SYSTEM VALUE VALUES (2, 'twitch', '900000001', 'DemoStreamer', 'active', '2026-12-08 18:03:19.536129+00', '2026-12-08 18:03:19.536129+00', true, true, NULL, 'en', NULL, NULL, NULL, NULL, NULL);
 
 
 --
@@ -722,6 +714,13 @@ CREATE INDEX idx_bug_reports_server_created ON public.bug_reports USING btree (s
 --
 
 CREATE INDEX idx_bug_reports_status_created ON public.bug_reports USING btree (status, created_at DESC, id DESC);
+
+
+--
+-- Name: idx_servers_report_verify_token_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_servers_report_verify_token_hash ON public.servers USING btree (report_verify_token_hash) WHERE (report_verify_token_hash IS NOT NULL);
 
 
 --

@@ -46,14 +46,14 @@ return [
         [
             'heading' => 'Dane serwerów i kanałów',
             'blocks' => [
-                'O serwerach i kanałach podłączonych do bota zapisujemy identyfikator, nazwę, status obecności bota (a na Twitchu informację, czy bot jest moderatorem), ustawienia podłączonych kanałów, wyjątki ról na Discordzie oraz — wyłącznie jeśli administrator serwera dobrowolnie go wpisze — adres e-mail i język do cotygodniowych podsumowań statystyk (można je w każdej chwili wyłączyć, czyszcząc pole w zakładce Przegląd). Tokeny własnego konta bota Twitcha przechowujemy w bazie zaszyfrowane.',
+                'O serwerach i kanałach podłączonych do bota zapisujemy identyfikator, nazwę, status obecności bota (a na Twitchu informację, czy bot jest moderatorem), ustawienia podłączonych kanałów, wyjątki ról na Discordzie oraz — wyłącznie jeśli administrator serwera dobrowolnie go wpisze — adres e-mail i język do cotygodniowych podsumowań statystyk. Nowy lub zmieniony adres wymaga potwierdzenia jednorazowym linkiem ważnym 24 godziny (w bazie zapisujemy wyłącznie skrót SHA-256 tokenu), a podsumowania można w każdej chwili wyłączyć, czyszcząc pole w zakładce Przegląd. Tokeny własnego konta bota Twitcha przechowujemy w bazie zaszyfrowane.',
             ],
         ],
         [
             'heading' => 'Zgłoszenia błędów',
             'blocks' => [
-                'Gdy osoba zarządzająca serwerem lub kanałem wyśle zgłoszenie błędu przez okno „Zgłoś błąd” w panelu, zapisujemy powiązanie z serwerem, identyfikator i nazwę zgłaszającego na platformie, tytuł, opis problemu oraz opcjonalnie przesłany zrzut ekranu (zapisywany prywatnie poza katalogiem publicznym, z losową nazwą pliku).',
-                'Zgłoszenia błędów i dołączone do nich zrzuty ekranu widzą wyłącznie administratorzy {app} w panelu /admin. Przechowujemy je do momentu rozwiązania i usunięcia przez administratora albo do automatycznego usunięcia serwera po 30 dniach od usunięcia bota; można też wcześniej poprosić o ich usunięcie, pisząc na {contact}.',
+                'Gdy osoba zarządzająca serwerem lub kanałem wyśle zgłoszenie błędu przez okno „Zgłoś błąd” w panelu, zapisujemy powiązanie z serwerem, identyfikator i nazwę zgłaszającego na platformie, tytuł, opis problemu oraz opcjonalnie przesłany zrzut ekranu. Każdy przesłany obraz jest ponownie kodowany przy zapisie, aby usunąć metadane EXIF (m.in. lokalizację GPS i informacje o urządzeniu), i zapisywany prywatnie poza katalogiem publicznym pod losową nazwą pliku.',
+                'Zgłoszenia błędów i dołączone do nich zrzuty ekranu widzą wyłącznie administratorzy {app} w panelu /admin. Przechowujemy je maksymalnie przez 90 dni (po tym czasie codzienne zadanie usuwa wpis z bazy wraz z plikiem zrzutu z dysku), albo krócej — do usunięcia przez administratora bądź automatycznego usunięcia serwera po 30 dniach od usunięcia bota (w każdym przypadku usuwany jest również plik zrzutu); można też wcześniej poprosić o ich usunięcie, pisząc na {contact}.',
             ],
         ],
         [
@@ -62,7 +62,8 @@ return [
                 [
                     'Dane konta w panelu i token sesji Twitcha: do wylogowania albo wygaśnięcia sesji.',
                     'Treść i autor wiadomości w zdarzeniu: 30 dni. Potem je usuwamy, a reszta zdarzenia, czyli zasada, akcja, ocena i czas, zostaje do statystyk.',
-                    'Serwer lub kanał razem z jego ustawieniami, zdarzeniami, licznikami i zgłoszeniami błędów: do 30 dni po usunięciu bota (zgłoszenia błędów wraz ze zrzutem ekranu usuwamy też wcześniej po ich rozpatrzeniu przez administratora).',
+                    'Zgłoszenia błędów wraz ze zrzutami ekranu: maksymalnie 90 dni (lub krócej, jeśli administrator usunie je wcześniej albo serwer zostanie usunięty 30 dni po usunięciu bota; pliki zrzutów są usuwane z dysku razem ze zgłoszeniem).',
+                    'Serwer lub kanał razem z jego ustawieniami, zdarzeniami, licznikami oraz powiązanymi zgłoszeniami błędów i zrzutami ekranu: do 30 dni po usunięciu bota.',
                     'Logi techniczne serwera z adresem IP, czasem i adresem zapytania: tylko tak długo, jak to potrzebne do usuwania błędów i ochrony przed nadużyciami.',
                 ],
             ],
@@ -151,14 +152,14 @@ return [
         [
             'heading' => 'Data about servers and channels',
             'blocks' => [
-                'For connected servers and channels, we store their ID, name, whether the bot is still active there (and on Twitch whether the bot is a moderator), connected channels with their settings, Discord role exemptions, and — only if a server manager explicitly opts in — an email address and language for weekly statistics summaries (which can be removed anytime by clearing the field on the Overview tab). The Twitch bot\'s own account tokens are stored encrypted in the database.',
+                'For connected servers and channels, we store their ID, name, whether the bot is still active there (and on Twitch whether the bot is a moderator), connected channels with their settings, Discord role exemptions, and — only if a server manager explicitly opts in — an email address and language for weekly statistics summaries. Every new or changed address must be confirmed via a single-use link valid for 24 hours (only the SHA-256 hash of the token is stored), and summaries can be turned off anytime by clearing the field on the Overview tab. The Twitch bot\'s own account tokens are stored encrypted in the database.',
             ],
         ],
         [
             'heading' => 'Bug reports',
             'blocks' => [
-                'When a server or channel manager submits a report through the "Report a bug" dialog in the panel, we store its server reference, the reporter\'s platform ID and display name, the summary, the description, and any optional screenshot (stored privately outside the public directory under a random filename).',
-                'Bug reports and attached screenshots are visible only to {app} administrators in /admin. We keep them until resolved and deleted by an administrator, or until the server is automatically deleted 30 days after the bot is removed; you can also request earlier deletion via {contact}.',
+                'When a server or channel manager submits a report through the "Report a bug" dialog in the panel, we store its server reference, the reporter\'s platform ID and display name, the summary, the description, and any optional screenshot. Uploaded images are re-encoded on upload to strip EXIF/GPS and other embedded metadata, then stored privately outside the public directory under a random filename.',
+                'Bug reports and attached screenshots are visible only to {app} administrators in /admin. We keep them for up to 90 days (after which the daily cleanup job deletes both the database record and the screenshot file from disk), or less if deleted earlier by an administrator or when the server is automatically deleted 30 days after the bot is removed (the screenshot file is deleted in every case); you can also request earlier deletion via {contact}.',
             ],
         ],
         [
@@ -167,7 +168,8 @@ return [
                 [
                     'Your account data in the panel and Twitch session token: until you log out or the session ends.',
                     'The content and author of a message in an event: 30 days. After that we delete them, and the rest of the event, that is the rule, the action, the score and the time, stays for statistics.',
-                    'A server or channel with its settings, events, counts and bug reports: until 30 days after the bot was removed from it (bug reports and their screenshots are also deleted earlier once handled by an administrator).',
+                    'Bug reports and attached screenshots: up to 90 days (or less if deleted earlier by an administrator, or when the server is deleted 30 days after the bot is removed; screenshot files are deleted from disk alongside the report).',
+                    'A server or channel with its settings, events, counts, bug reports and attached screenshot files: until 30 days after the bot was removed from it.',
                     'Technical server logs with the IP address, time and address of a request: only as long as needed to fix errors and prevent abuse.',
                 ],
             ],

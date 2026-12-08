@@ -545,7 +545,55 @@ try {
                 p.click('form[action="/app/report/settings"] button[type="submit"]'),
             ]);
 
-            assert.ok((await p.locator(".panel-notice").first().textContent()).includes("saved"));
+            // New address requires single-use email confirmation before weekly summaries activate
+            assert.ok((await p.locator(".panel-notice").first().textContent()).includes("Confirmation link sent"));
+            assert.equal(await p.locator(".overview-report--trigger.is-active").count(), 0);
+            assert.equal(await p.locator(".overview-report--dot.is-pending").count(), 1);
+
+            await p.click(".overview-report--trigger");
+            await p.waitForSelector("#weekly-report-dialog[open]");
+            assert.equal(await p.locator("#report-email").inputValue(), "mod@example.com");
+            assert.equal(await p.locator(".overview-report--pending").count(), 1);
+            assert.equal(await p.locator('form[action="/app/report/send"]').count(), 0);
+            await assertNoOverflow(p, null, "Overview pending report popup EN @320px");
+            await p.click(".overview-report--close");
+
+            // Direct POST to /app/report/send while unverified must be refused server-side
+            const csrfBeforeVerify = await p.locator('form[action="/app/report/settings"] input[name="csrf"]').inputValue();
+            const unverifiedSend = await p.request.post(`${BASE_URL}/app/report/send`, {
+                headers: { "Sec-Fetch-Site": "same-origin" },
+                form: { csrf: csrfBeforeVerify },
+            });
+            assert.equal(unverifiedSend.status(), 200);
+            assert.ok((await unverifiedSend.text()).includes("Confirm the email address"));
+
+            // Inspect captured verification email and extract the single-use confirmation link
+            const verifyMailRes = await fetch(`${FAKE_API_URL}/__emails`);
+            const { emails: verifyEmails } = await verifyMailRes.json();
+            assert.equal(verifyEmails.length, 1, "expected 1 verification email captured");
+            assert.equal(verifyEmails[0].rcptTo, "mod@example.com");
+            const verifyPart = verifyEmails[0].raw.match(/Content-Type: text\/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+)\r\n--/);
+            assert.ok(verifyPart, "expected base64 text/plain part in verification email");
+            const verifyBody = Buffer.from(verifyPart[1].replace(/\r\n/g, ""), "base64").toString("utf8");
+            const tokenMatch = verifyBody.match(/\/report\/verify\?token=([0-9a-f]{64})/);
+            assert.ok(tokenMatch, `expected verification link in email body: ${verifyBody}`);
+            assert.ok(!verifyBody.includes("Test Guild"), "verification email must not reflect untrusted server names");
+
+            // Open confirmation link -> activates recipient (200), fits 320 px, then reuse fails (400)
+            const verifyPath = `/report/verify?token=${tokenMatch[1]}`;
+            const verifyOkRes = await p.goto(`${BASE_URL}${verifyPath}`, { waitUntil: "domcontentloaded" });
+            assert.equal(verifyOkRes.status(), 200);
+            assert.ok((await p.locator(".login-title").textContent()).includes("confirmed"));
+            assert.ok((await p.locator(".login-description").textContent()).includes("mod@example.com"));
+            await assertNoOverflow(p, null, "Report verification confirmation EN @320px");
+
+            const verifyReuseRes = await p.goto(`${BASE_URL}${verifyPath}`, { waitUntil: "domcontentloaded" });
+            assert.equal(verifyReuseRes.status(), 400);
+            assert.ok((await p.locator(".login-error").textContent()).includes("already been used"));
+
+            // Back on Overview: verified dot is active and test summary button is available
+            await setFakeState({ clearEmails: true });
+            await p.goto(`${BASE_URL}/app`, { waitUntil: "domcontentloaded" });
             assert.equal(await p.locator(".overview-report--trigger.is-active").count(), 1);
 
             // Verify 0 px horizontal overflow at 320 px on Overview (closed + open popup, EN & PL)
@@ -597,14 +645,23 @@ try {
             assert.ok(decodedText.includes("Test Guild"), `expected Test Guild in body: ${decodedText}`);
             assert.ok(decodedText.includes("Sprawdzone wiadomości: 3"), `expected 3 checked messages in body: ${decodedText}`);
 
-            // Immediate second send is blocked by the 60 s per-session cooldown
-            await p.click(".overview-report--trigger");
-            await p.waitForSelector("#weekly-report-dialog[open]");
-            await Promise.all([
-                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
-                p.click('form[action="/app/report/send"] button[type="submit"]'),
-            ]);
-            assert.ok((await p.locator(".panel-notice.is-error").first().textContent()).includes("Wait a minute"));
+            // Immediate second send from a brand-new session is still blocked by the DB-backed per-server cooldown
+            const ctx2 = await browser.newContext({ viewport: DESKTOP, locale: "en-US" });
+            const p2 = await ctx2.newPage();
+            try {
+                await p2.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });
+                await Promise.all([p2.waitForURL("**/app/servers"), p2.click('a[href="/auth/discord"]')]);
+                await Promise.all([p2.waitForURL("**/app"), p2.click(".servers-card--manage")]);
+                await p2.click(".overview-report--trigger");
+                await p2.waitForSelector("#weekly-report-dialog[open]");
+                await Promise.all([
+                    p2.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                    p2.click('form[action="/app/report/send"] button[type="submit"]'),
+                ]);
+                assert.ok((await p2.locator(".panel-notice.is-error").first().textContent()).includes("Wait a few minutes"));
+            } finally {
+                await ctx2.close();
+            }
 
             // Clear email in popup to disable weekly summaries
             await p.click(".overview-report--trigger");
@@ -657,7 +714,7 @@ try {
 
             // 2. Valid PNG screenshot uploads cleanly and returns to the same page
             const tinyPng = Buffer.from(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADUlEQVQI12Pon/P/PwAHEgMqrOJI9AAAAABJRU5ErkJggg==",
                 "base64",
             );
             await p.click("[data-bug-open]");
@@ -691,6 +748,33 @@ try {
             await p.goto(`${BASE_URL}/app/bugs`, { waitUntil: "domcontentloaded" });
             assert.equal(new URL(p.url()).pathname, "/app");
             await p.waitForSelector("#bug-report-dialog[open]");
+
+            // 4. Per-server daily limit (5 reports / 24h) blocks the 6th submission
+            await p.goto(`${BASE_URL}/app`, { waitUntil: "domcontentloaded" });
+            for (let i = 2; i <= 5; i++) {
+                await p.click("[data-bug-open]");
+                await p.waitForSelector("#bug-report-dialog[open]");
+                await p.fill("#bug-title", `Rate limit probe #${i}`);
+                await p.fill("#bug-description", `Automated daily quota probe number ${i} for this server.`);
+                await Promise.all([
+                    p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                    p.click("[data-bug-submit]"),
+                ]);
+                assert.ok((await p.locator(".panel-notice").first().textContent()).includes("submitted"));
+            }
+
+            await p.click("[data-bug-open]");
+            await p.waitForSelector("#bug-report-dialog[open]");
+            await p.fill("#bug-title", "Rate limit probe #6");
+            await p.fill("#bug-description", "Sixth report within 24 hours should be refused by the DB quota.");
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click("[data-bug-submit]"),
+            ]);
+            assert.ok(
+                (await p.locator(".panel-notice.is-error").first().textContent()).includes("Daily bug report limit reached"),
+                "expected 6th bug report in 24h to be rate limited",
+            );
         } finally {
             await ctx.close();
         }

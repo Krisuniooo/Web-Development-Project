@@ -11,11 +11,11 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
 - **Wyjątki:** na Discordzie pomijanie właściciela, administratorów (domyślnie włączone) oraz wybranych ról; na Twitchu automatyczne pomijanie właściciela kanału i moderatorów po odznakach czatu.
 - **Odporność i wydajność botów:** sprawiedliwa kolejka round-robin per kanał, 512-elementowy cache LRU wyników w RAM (klucze SHA-256 bez przechowywania tekstu czystych wiadomości), limit czasu oczekiwania 15 s, nieblokujące ponowienia HTTP 429 (`Retry-After` / `Ratelimit-Reset`), rozgrzewanie modeli przy starcie oraz wznawianie sesji Discord Gateway (`OP 6 RESUME`) z pomijaniem wiadomości starszych niż 15 s.
 - **Panel WWW:**
-  - **Przegląd:** status bota i modeli (w tym wykrywanie brakujących uprawnień na Discordzie oraz `/mod` na Twitchu), liczniki dla 7/30 dni, dzienny wykres słupkowy (zablokowane + oznaczone), wykres radarowy kategorii, ranking najczęstszych naruszeń oraz okno **Raport e-mail** do konfiguracji i testowej wysyłki cotygodniowych podsumowań przez SMTP / Mailpit.
+  - **Przegląd:** status bota i modeli (w tym wykrywanie brakujących uprawnień na Discordzie oraz `/mod` na Twitchu), liczniki dla 7/30 dni, dzienny wykres słupkowy (zablokowane + oznaczone), wykres radarowy kategorii, ranking najczęstszych naruszeń oraz okno **Raport e-mail** do konfiguracji i testowej wysyłki cotygodniowych podsumowań przez SMTP / Mailpit (z jednorazowym linkiem potwierdzającym adres `/report/verify` oraz limitami wysyłki per serwer w bazie danych).
   - **Kanały:** do 2 kanałów na serwer Discorda (lub czat kanału na Twitchu), wybór języka i modelu na karcie kanału, pauzowanie/odłączanie, ostrzeżenie gdy bot jest offline lub brakuje mu uprawnień oraz karta wyjątków (przełącznik administratorów + role).
   - **Limity:** reguły kategorii, sekcja powtórek i wyciszenia (eskalacja, okno zliczania, czas wyciszenia) oraz okno **Sprawdź wiadomość** do testowania dowolnego tekstu na żywo bez wysyłania go na czat.
   - **Logi:** filtrowanie po kanale, kategorii, akcji i błędnych decyzjach, paginacja, permalinki zdarzeń oraz przycisk **Oznacz jako błędną decyzję** (wyłącza pomyłkę z eskalacji i rankingu).
-  - **Zgłoś błąd (przycisk w panelu bocznym):** okno modalne otwierane na bieżącej stronie z formularzem zgłoszenia i opcjonalnym zrzutem ekranu (`PNG`/`JPG`/`WEBP`, do 5 MB, weryfikacja rozmiaru, rozszerzenia, realnego MIME przez `finfo` i wymiarów obrazu, losowa nazwa pliku poza `public/` oraz zapis wyłącznie względnej ścieżki w bazie).
+  - **Zgłoś błąd (przycisk w panelu bocznym):** okno modalne otwierane na bieżącej stronie z formularzem zgłoszenia (limit 5 zgłoszeń na serwer na 24 godziny w bazie) i opcjonalnym zrzutem ekranu (`PNG`/`JPG`/`WEBP`, do 5 MB, weryfikacja rozmiaru, rozszerzenia, realnego MIME przez `finfo` i wymiarów, ponowne kodowanie przez GD w celu usunięcia metadanych EXIF/GPS, losowa nazwa pliku poza `public/` oraz automatyczne usuwanie wpisów i plików po 90 dniach).
 - **Niezależny panel administracyjny (`/admin`):** osobne logowanie (`/admin/login`) oparte o bazę PostgreSQL (`admin_users` + Argon2id / `password_verify()` + `password_needs_rehash()`, limit żądań `POST /admin/login` w Nginx, bez powiązania z Discordem i Twitchem). Wszystkie chronione trasy (`/admin`, `/admin/bugs/*`) zwracają `403 Forbidden` dla zalogowanych użytkowników z `/app` i przekierowują gości na `/admin/login` (zalogowanie na `/admin/login` tworzy osobną sesję administratora). Konsola zawiera wyłącznie dwie zakładki oparte o widoki SQL: **Zgłoszenia błędów** (`bug_report_overview`, podgląd prywatnych zrzutów ekranu z `Cache-Control: no-store`, zmiana statusu `open`/`resolved`, usuwanie z potwierdzeniem) oraz **Błędne decyzje** (`wrong_decision_events`, przegląd pomyłek modeli z językiem zapisanym w chwili decyzji).
 - **Strony publiczne:** strona główna, `/help` (poradnik PL/EN), `/status` (żywy stan bazy, SMTP, botów i modeli), `/privacy` i `/terms`.
 
@@ -152,7 +152,7 @@ docker compose exec db psql -U app -d app -c "DELETE FROM bot_accounts WHERE pla
 - **Nagłówki HTTP (`docker/nginx/nginx.conf`):** ścisłe `Content-Security-Policy` (skrypty/style/ikony Font Awesome wyłącznie z `'self'`, obrazki tylko z `'self'`, Discorda i `static-cdn.jtvnw.net`, `form-action 'self'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` i `Permissions-Policy`.
 - **Sesje i formularze:** brak własnych kont i haseł; sesja `HttpOnly`, `SameSite=Lax` i `Secure` na HTTPS (`APP_URL=https://...`), walidacja pochodzenia (`Sec-Fetch-Site` / `Origin`) oraz token CSRF per sesja (`hash_equals()`).
 - **Uprawnienia:** przed każdą zmianą ustawień panel świeżo weryfikuje uprawnienia na Discordzie lub Twitchu (`ServerAccess`).
-- **Retencja i logi:** czyste wiadomości nigdy nie trafiają na dysk ani do logów systemowych. Usługa `cron` usuwa po 30 dniach treść i dane autora ze zdarzeń (zostawiając anonimowe statystyki) oraz serwery nieaktywne od ponad 30 dni.
+- **Retencja i logi:** czyste wiadomości nigdy nie trafiają na dysk ani do logów systemowych. Usługa `cron` usuwa po 30 dniach treść i dane autora ze zdarzeń (zostawiając anonimowe statystyki), serwery nieaktywne od ponad 30 dni (wraz ze zrzutami ekranu z ich zgłoszeń) oraz zgłoszenia błędów i ich zrzuty ekranu starsze niż 90 dni.
 
 Po zmianie `nginx.conf` albo `app.ini` przebuduj kontenery: `docker compose up --build -d`.
 
@@ -176,8 +176,12 @@ docker compose exec php php bin/create-admin.php admin
 
 # odtworzenie pełnego schematu i bezpiecznych danych demonstracyjnych na pustej bazie
 docker compose exec -T db psql -U app -d app -v ON_ERROR_STOP=1 < database/dump.sql
+
+# bezpieczny eksport schematu i danych bez wrażliwych tabel (admin_users, bot_accounts)
+docker compose exec -T db pg_dump -U app -d app --no-owner --no-privileges --inserts \
+  --exclude-table-data=public.admin_users --exclude-table-data=public.bot_accounts > database/dump.sql
 ```
-Nowe migracje dodaje się jako kolejne pliki `database/migrations/0014_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji. Plik `database/dump.sql` zawiera kompletny schemat (typy ENUM, wyzwalacze `set_updated_at()`, widoki `bug_report_overview` i `wrong_decision_events`, zapis `schema_migrations`) oraz wyłącznie syntetyczne dane demo bez haseł i tokenów OAuth (konto administratora zakłada się lokalnie poleceniem `bin/create-admin.php`).
+Nowe migracje dodaje się jako kolejne pliki `database/migrations/0015_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji. Plik `database/dump.sql` zawiera kompletny schemat (typy ENUM, wyzwalacze `set_updated_at()`, widoki `bug_report_overview` i `wrong_decision_events`, zapis `schema_migrations`) oraz wyłącznie syntetyczne dane demo bez haseł i tokenów OAuth (konto administratora zakłada się lokalnie poleceniem `bin/create-admin.php`).
 
 ### Sprawdzenie jednej wiadomości i pomiar modeli
 ```shell
