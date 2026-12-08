@@ -7,6 +7,7 @@ namespace App\Twitch;
 use App\Log;
 use App\WebSocketClient;
 use Closure;
+use PDOException;
 use RuntimeException;
 
 /**
@@ -30,9 +31,8 @@ final class TwitchEventSub
     private const IDLE_CHECK_SECONDS = 5;
     // the longest the loop waits for a message, so the checks between them run at least this often
     private const MAX_WAIT_SECONDS = 1.0;
-    // subscribing and unsubscribing are requests to Twitch that take a moment, so a few at a time,
-    // and the connection is read in between
-    private const REQUESTS_PER_ROUND = 10;
+    // subscribing and unsubscribing are blocking Twitch requests, so keep rounds tiny to never starve keepalive reads
+    private const REQUESTS_PER_ROUND = 2;
     // a channel Twitch refused, such as one beyond the 300 chats Twitch allows on a connection, waits this long
     // before it is asked for again, so a lasting refusal is not repeated and logged every minute
     private const REFUSED_RETRY_SECONDS = 300;
@@ -229,8 +229,9 @@ final class TwitchEventSub
                     }
                 }
 
-                // Twitch sends a keepalive when there is nothing else, so silence means the connection hangs
-                if (microtime(true) - $lastMessageAt > $keepaliveSeconds + self::KEEPALIVE_MARGIN_SECONDS) {
+                // Only declare a keepalive timeout when receive() actually returned silence (not right after
+                // blocking subscribe/unsubscribe HTTP work while a keepalive frame is waiting in the socket buffer).
+                if ($message === null && microtime(true) - $lastMessageAt > $keepaliveSeconds + self::KEEPALIVE_MARGIN_SECONDS) {
                     throw new RuntimeException('Twitch stopped sending keepalive messages');
                 }
             }
@@ -247,6 +248,9 @@ final class TwitchEventSub
     {
         try {
             $subscribed[$channelId] = ($this->subscribe)($sessionId, $channelId);
+        } catch (PDOException $error) {
+            // DB errors must propagate to reset the connection rather than penalizing a channel for 5 minutes
+            throw $error;
         } catch (RuntimeException $error) {
             // usually the bot cannot read this chat yet, or the connection has as many chats as Twitch allows
             $retryAt[$channelId] = microtime(true) + self::REFUSED_RETRY_SECONDS;
@@ -273,6 +277,8 @@ final class TwitchEventSub
 
         try {
             ($this->unsubscribe)($subscribed[$channelId]);
+        } catch (PDOException $error) {
+            throw $error;
         } catch (RuntimeException $error) {
             // tried again at the next sync; until then its messages still come, and are left alone, as the channel is not active
             Log::line("Cannot stop listening to the chat of channel $channelId: " . $error->getMessage());

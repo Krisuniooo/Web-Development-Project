@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir \
     && printf '%s\n' \
         /usr/local/lib/python3.12/site-packages/nvidia/cuda_runtime/lib \
         /usr/local/lib/python3.12/site-packages/nvidia/cublas/lib \
+        /usr/local/lib/python3.12/site-packages/nvidia/cuda_nvrtc/lib \
         > /etc/ld.so.conf.d/nvidia-pip.conf \
     && ldconfig
 

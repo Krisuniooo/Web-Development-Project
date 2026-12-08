@@ -134,6 +134,10 @@ final class ModeratorTest extends TestCase
 
         $this->assertThrows(RuntimeException::class, fn() => $client->timeoutUserRequest('100/../1', '200', 600, 'reason'));
         $this->assertThrows(RuntimeException::class, fn() => $client->timeoutUserRequest('100', 'not-digits', 600, 'reason'));
+        // Empty or whitespace message ID would clear the entire Twitch chat if sent to Helix
+        $this->assertThrows(RuntimeException::class, fn() => $client->deleteMessageRequest('100', ''));
+        $this->assertThrows(RuntimeException::class, fn() => $client->deleteMessageRequest('100', '   '));
+        $this->assertThrows(RuntimeException::class, fn() => $client->deleteMessageRequest('100', "id\nwith-newline"));
     }
 
     public function testRetryAfterParsesDiscordAndTwitchRateLimitHintsAndCapsLongWaits(): void

@@ -35,8 +35,8 @@ final class TwitchChat
             return null;
         }
 
-        // the bot's own words
-        if ($authorId === $botUserId) {
+        // the bot's own words or the channel owner's own messages (even if badges are missing)
+        if ($authorId === $botUserId || $authorId === $channelId) {
             return null;
         }
 

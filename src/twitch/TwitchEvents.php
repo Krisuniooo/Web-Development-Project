@@ -84,13 +84,15 @@ final class TwitchEvents
      */
     public function subscribe(string $sessionId, string $channelId): string
     {
-        return $this->twitch->subscribeToChat($sessionId, $channelId);
+        return $this->withTokenRetry(fn(): string => $this->twitch->subscribeToChat($sessionId, $channelId));
     }
 
     /** @throws \RuntimeException with Twitch's reason when it refuses */
     public function unsubscribe(string $subscriptionId): void
     {
-        $this->twitch->unsubscribe($subscriptionId);
+        $this->withTokenRetry(function () use ($subscriptionId): void {
+            $this->twitch->unsubscribe($subscriptionId);
+        });
     }
 
     /** Puts a message from a channel the bot moderates in the queue for the model; others are not its business. */
@@ -176,17 +178,29 @@ final class TwitchEvents
      */
     private function fetchModeratedChannelIds(): array
     {
+        return $this->withTokenRetry(fn(): array => $this->twitch->moderatedChannelIds());
+    }
+
+    /**
+     * Runs one Twitch bot API call and retries once on HTTP 401 when invalidating produced a fresh access token.
+     *
+     * @template T
+     * @param callable(): T $call
+     * @return T
+     */
+    private function withTokenRetry(callable $call): mixed
+    {
         $tokenBefore = $this->token->get();
 
         try {
-            return $this->twitch->moderatedChannelIds();
+            return $call();
         } catch (RuntimeException $error) {
             // only retry once when invalidating actually produced a new access token, not when the token simply lacks the scope
             if (!TwitchClient::isUnauthorized($error) || $this->token->get() === $tokenBefore) {
                 throw $error;
             }
 
-            return $this->twitch->moderatedChannelIds();
+            return $call();
         }
     }
 

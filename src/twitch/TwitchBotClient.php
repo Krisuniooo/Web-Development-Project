@@ -149,6 +149,11 @@ final class TwitchBotClient
             throw new RuntimeException('Not a Twitch channel id');
         }
 
+        // Twitch's DELETE /helix/moderation/chat clears the entire chat if message_id is omitted or empty
+        if (trim($messageId) === '' || preg_match('/[\x00-\x20\x7F]/', $messageId) === 1) {
+            throw new RuntimeException('Not a Twitch message id');
+        }
+
         $request = $this->prepare('/moderation/chat?' . http_build_query([
             'broadcaster_id' => $broadcasterId,
             // the bot acts as itself, and Twitch lets it only where it is a moderator

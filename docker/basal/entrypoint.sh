@@ -6,8 +6,18 @@ set -eu
 DEVICE="${BASAL_DEVICE:-auto}"
 MIN_VRAM="${BASAL_MIN_VRAM_MB:-2500}"
 
+case "$MIN_VRAM" in
+    ''|*[!0-9]*)
+        echo "Basal: invalid BASAL_MIN_VRAM_MB (${MIN_VRAM}), falling back to 2500" >&2
+        MIN_VRAM=2500
+        ;;
+esac
+
 if [ "$DEVICE" = "auto" ]; then
-    FREE_MB="$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | awk 'NR==1 { print int($1) }' || true)"
+    FREE_MB=""
+    if SMI_OUT="$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null)"; then
+        FREE_MB="$(printf '%s\n' "$SMI_OUT" | awk 'NR==1 && $1 ~ /^[0-9]+(\.[0-9]+)?$/ { print int($1) }')"
+    fi
     if [ -n "$FREE_MB" ] && [ "$FREE_MB" -ge "$MIN_VRAM" ]; then
         DEVICE="cuda"
         echo "Basal: NVIDIA GPU detected (${FREE_MB} MiB free >= ${MIN_VRAM} MiB required) -> CUDA" >&2

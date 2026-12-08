@@ -38,6 +38,8 @@ final class TwitchChatTest extends TestCase
     public function testOwnerAndModeratorsAreLeftAlone(): void
     {
         $this->assertSame(null, TwitchChat::messageFromEvent($this->event(['badges' => [['set_id' => 'broadcaster', 'id' => '1', 'info' => '']]]), self::BOT_ID));
+        // Broadcaster is also exempted by matching broadcaster_user_id even when badges are omitted
+        $this->assertSame(null, TwitchChat::messageFromEvent($this->event(['chatter_user_id' => self::CHANNEL_ID, 'badges' => []]), self::BOT_ID));
         $this->assertSame(null, TwitchChat::messageFromEvent($this->event(['badges' => [['set_id' => 'subscriber', 'id' => '1', 'info' => ''], ['set_id' => 'moderator', 'id' => '1', 'info' => '']]]), self::BOT_ID));
     }
 
