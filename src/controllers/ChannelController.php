@@ -456,9 +456,17 @@ final class ChannelController extends AbstractPanelController
                 $this->redirect(self::REPORT_URL);
             }
 
+            $appUrl = trim((string) getenv('APP_URL'));
+
+            if (!WeeklyReport::isValidAppUrl($appUrl)) {
+                error_log('Panel could not send weekly report verification: APP_URL is missing or invalid');
+                $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
             $token = bin2hex(random_bytes(32));
             $tokenHash = hash('sha256', $token);
-            $mail = WeeklyReport::renderVerification($language, (string) getenv('APP_URL'), $token);
+            $mail = WeeklyReport::renderVerification($language, $appUrl, $token);
 
             // Atomically claim the cooldown slot BEFORE SMTP I/O so no DB transaction/row lock is held over the network
             $claim = $servers->claimPendingReportEmail(
@@ -529,6 +537,14 @@ final class ChannelController extends AbstractPanelController
                 $this->redirect(self::REPORT_URL);
             }
 
+            $appUrl = trim((string) getenv('APP_URL'));
+
+            if (!WeeklyReport::isValidAppUrl($appUrl)) {
+                error_log('Panel could not send weekly report email: APP_URL is missing or invalid');
+                $_SESSION['notice'] = ['text' => 'report.send_error', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
             // Atomically claim the cooldown slot BEFORE SMTP I/O so concurrent sessions cannot multiply emails
             if (!$servers->claimManualReportSend($user['platform'], $managedServer['id'], self::REPORT_COOLDOWN_SECONDS)) {
                 $_SESSION['notice'] = ['text' => 'report.send_rate_limited', 'isError' => true];
@@ -536,7 +552,7 @@ final class ChannelController extends AbstractPanelController
             }
 
             $stats = WeeklyReport::collect($pdo, $user['platform'], $managedServer['id'], $managedServer['name']);
-            $email = WeeklyReport::render($stats, $settings['language'], (string) getenv('APP_URL'));
+            $email = WeeklyReport::render($stats, $settings['language'], $appUrl);
             SmtpClient::fromEnvironment()->send($settings['email'], $email['subject'], $email['text'], $email['html']);
             $_SESSION['notice'] = ['text' => 'report.sent', 'isError' => false];
         } catch (RuntimeException $exception) {

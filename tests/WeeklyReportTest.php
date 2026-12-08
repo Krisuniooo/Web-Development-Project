@@ -77,4 +77,18 @@ final class WeeklyReportTest extends TestCase
         $this->assertSame(true, str_contains($pl['text'], 'https://chatwarden.example/report/verify?token=' . $tokenPl));
         $this->assertSame(true, str_contains($pl['html'], 'lang="pl"'));
     }
+
+    public function testInvalidAppUrlIsRejectedWhenRenderingEmails(): void
+    {
+        $this->assertSame(true, WeeklyReport::isValidAppUrl('http://localhost:8080'));
+        $this->assertSame(true, WeeklyReport::isValidAppUrl('https://chatwarden.example/'));
+        $this->assertSame(false, WeeklyReport::isValidAppUrl(''));
+        $this->assertSame(false, WeeklyReport::isValidAppUrl('/relative'));
+        $this->assertSame(false, WeeklyReport::isValidAppUrl('javascript:alert(1)'));
+        $this->assertSame(false, WeeklyReport::isValidAppUrl('https://user:pass@chatwarden.example'));
+        $this->assertSame(false, WeeklyReport::isValidAppUrl('https://chatwarden.example/subpath'));
+
+        $this->assertThrows(\RuntimeException::class, fn() => WeeklyReport::render(self::SAMPLE_STATS, 'en', '', 'ChatWarden'));
+        $this->assertThrows(\RuntimeException::class, fn() => WeeklyReport::renderVerification('en', 'javascript:alert(1)', str_repeat('a', 64)));
+    }
 }

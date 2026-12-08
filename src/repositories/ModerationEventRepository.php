@@ -106,18 +106,18 @@ final class ModerationEventRepository
     public function summarize(string $platform, string $platformServerId, int $days): array
     {
         $statement = $this->pdo->prepare(
-            'SELECT moderation_events.channel_id, CAST(moderation_events.category AS TEXT) AS category,
+            "SELECT moderation_events.channel_id, CAST(moderation_events.category AS TEXT) AS category,
                     moderation_events.failure IS NULL AS is_done, count(*) AS events
              FROM moderation_events
              JOIN channels ON channels.id = moderation_events.channel_id
              JOIN servers ON servers.id = channels.server_id
              WHERE servers.platform = :platform AND servers.platform_server_id = :platform_server_id
-               AND moderation_events.created_at > now() - make_interval(days => :days)
-             GROUP BY 1, 2, 3',
+               AND moderation_events.created_at >= CAST(CAST(now() AT TIME ZONE 'UTC' AS DATE) - (CAST(:days AS INTEGER) - 1) AS TIMESTAMP) AT TIME ZONE 'UTC'
+             GROUP BY 1, 2, 3",
         );
         $statement->bindValue('platform', $platform);
         $statement->bindValue('platform_server_id', $platformServerId);
-        $statement->bindValue('days', $days, PDO::PARAM_INT);
+        $statement->bindValue('days', max(1, $days), PDO::PARAM_INT);
         $statement->execute();
 
         $summary = ['acted' => 0, 'failed' => 0, 'actedByChannel' => [], 'byCategory' => []];
@@ -179,7 +179,7 @@ final class ModerationEventRepository
         );
         $statement->bindValue('platform', $platform);
         $statement->bindValue('platform_server_id', $platformServerId);
-        $statement->bindValue('days', $days, PDO::PARAM_INT);
+        $statement->bindValue('days', max(1, $days), PDO::PARAM_INT);
         $statement->execute();
 
         return array_map(fn(array $row): array => [
@@ -205,7 +205,7 @@ final class ModerationEventRepository
         ?string $authorPlatformId = null,
     ): array {
         $statement = $this->pdo->prepare(
-            'SELECT moderation_events.author_platform_id AS id,
+            "SELECT moderation_events.author_platform_id AS id,
                     (array_agg(moderation_events.author_name ORDER BY moderation_events.id DESC))[1] AS name,
                     count(*) AS events,
                     CAST(mode() WITHIN GROUP (ORDER BY moderation_events.category) AS TEXT) AS category
@@ -215,7 +215,7 @@ final class ModerationEventRepository
              WHERE servers.platform = :platform AND servers.platform_server_id = :platform_server_id
                AND moderation_events.author_platform_id IS NOT NULL
                AND NOT moderation_events.is_wrong
-               AND moderation_events.created_at > now() - make_interval(days => :days)'
+               AND moderation_events.created_at >= CAST(CAST(now() AT TIME ZONE 'UTC' AS DATE) - (CAST(:days AS INTEGER) - 1) AS TIMESTAMP) AT TIME ZONE 'UTC'"
             . ($authorPlatformId === null ? '' : ' AND moderation_events.author_platform_id = :author_platform_id') . '
              GROUP BY moderation_events.author_platform_id
              ORDER BY events DESC, max(moderation_events.id) DESC
@@ -228,7 +228,7 @@ final class ModerationEventRepository
             $statement->bindValue('author_platform_id', $authorPlatformId);
         }
 
-        $statement->bindValue('days', $days, PDO::PARAM_INT);
+        $statement->bindValue('days', max(1, $days), PDO::PARAM_INT);
         $statement->bindValue('limit', $limit, PDO::PARAM_INT);
         $statement->execute();
 
@@ -367,6 +367,21 @@ final class ModerationEventRepository
         ]);
     }
 
+    /** Read-only count of events older than $days that still carry content or author details (used by bin/cleanup.php --dry-run). */
+    public function countUnstrippedOlderThan(int $days): int
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT COUNT(*)
+             FROM moderation_events
+             WHERE created_at < now() - make_interval(days => :days)
+               AND (content IS NOT NULL OR author_platform_id IS NOT NULL OR author_name IS NOT NULL)',
+        );
+        $statement->bindValue('days', max(1, $days), PDO::PARAM_INT);
+        $statement->execute();
+
+        return (int) $statement->fetchColumn();
+    }
+
     /**
      * Removes the text and the author from the events older than $days; the rest stays for statistics.
      * Returns how many events it changed, which is none when run again.
@@ -378,7 +393,7 @@ final class ModerationEventRepository
              WHERE created_at < now() - make_interval(days => :days)
                AND (content IS NOT NULL OR author_platform_id IS NOT NULL OR author_name IS NOT NULL)',
         );
-        $statement->bindValue('days', $days, PDO::PARAM_INT);
+        $statement->bindValue('days', max(1, $days), PDO::PARAM_INT);
         $statement->execute();
 
         return $statement->rowCount();

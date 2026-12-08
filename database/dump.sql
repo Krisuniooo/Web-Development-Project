@@ -1,12 +1,8 @@
--- ChatWarden PostgreSQL 18 schema + safe synthetic demo data (no passwords, no OAuth secrets, no real accounts).
--- Create a local /admin account separately via CLI (reads password from STDIN):
---   docker compose exec php php bin/create-admin.php admin
--- Import into an empty database:
---   docker compose exec -T db psql -U app -d app -v ON_ERROR_STOP=1 < database/dump.sql
 --
 -- PostgreSQL database dump
 --
 
+\restrict q6FfEwQ2WpXgCNPBkgviVxxIqGOfgiexe255Qejowqze9aeOkZd6684OXS0vpLE
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -23,6 +19,76 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+ALTER TABLE IF EXISTS ONLY public.server_exempt_roles DROP CONSTRAINT IF EXISTS server_exempt_roles_server_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.moderation_events DROP CONSTRAINT IF EXISTS moderation_events_channel_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.channels DROP CONSTRAINT IF EXISTS channels_server_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.channel_rules DROP CONSTRAINT IF EXISTS channel_rules_channel_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.channel_checks DROP CONSTRAINT IF EXISTS channel_checks_channel_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.bug_reports DROP CONSTRAINT IF EXISTS bug_reports_server_id_fkey;
+DROP TRIGGER IF EXISTS servers_set_updated_at ON public.servers;
+DROP TRIGGER IF EXISTS channels_set_updated_at ON public.channels;
+DROP TRIGGER IF EXISTS channel_rules_set_updated_at ON public.channel_rules;
+DROP TRIGGER IF EXISTS bug_reports_set_updated_at ON public.bug_reports;
+DROP TRIGGER IF EXISTS bot_accounts_set_updated_at ON public.bot_accounts;
+DROP TRIGGER IF EXISTS admin_users_set_updated_at ON public.admin_users;
+DROP INDEX IF EXISTS public.moderation_events_wrong_marked_idx;
+DROP INDEX IF EXISTS public.moderation_events_unstripped_created_at_idx;
+DROP INDEX IF EXISTS public.moderation_events_is_wrong_idx;
+DROP INDEX IF EXISTS public.moderation_events_channel_wrong_id_idx;
+DROP INDEX IF EXISTS public.moderation_events_channel_platform_id_idx;
+DROP INDEX IF EXISTS public.moderation_events_channel_id_id_idx;
+DROP INDEX IF EXISTS public.moderation_events_channel_id_created_at_idx;
+DROP INDEX IF EXISTS public.moderation_events_channel_category_id_idx;
+DROP INDEX IF EXISTS public.moderation_events_channel_author_created_at_idx;
+DROP INDEX IF EXISTS public.moderation_events_channel_action_id_idx;
+DROP INDEX IF EXISTS public.idx_servers_unverified_report_expires;
+DROP INDEX IF EXISTS public.idx_servers_report_verify_token_hash;
+DROP INDEX IF EXISTS public.idx_servers_removed_updated_at;
+DROP INDEX IF EXISTS public.idx_rate_limits_hit_at;
+DROP INDEX IF EXISTS public.idx_rate_limits_bucket_hit_at;
+DROP INDEX IF EXISTS public.idx_bug_reports_status_created;
+DROP INDEX IF EXISTS public.idx_bug_reports_server_created;
+DROP INDEX IF EXISTS public.idx_bug_reports_created_at;
+ALTER TABLE IF EXISTS ONLY public.service_status DROP CONSTRAINT IF EXISTS service_status_pkey;
+ALTER TABLE IF EXISTS ONLY public.servers DROP CONSTRAINT IF EXISTS servers_platform_platform_server_id_key;
+ALTER TABLE IF EXISTS ONLY public.servers DROP CONSTRAINT IF EXISTS servers_pkey;
+ALTER TABLE IF EXISTS ONLY public.server_exempt_roles DROP CONSTRAINT IF EXISTS server_exempt_roles_pkey;
+ALTER TABLE IF EXISTS ONLY public.schema_migrations DROP CONSTRAINT IF EXISTS schema_migrations_pkey;
+ALTER TABLE IF EXISTS ONLY public.moderation_events DROP CONSTRAINT IF EXISTS moderation_events_pkey;
+ALTER TABLE IF EXISTS ONLY public.channels DROP CONSTRAINT IF EXISTS channels_server_id_slot_key;
+ALTER TABLE IF EXISTS ONLY public.channels DROP CONSTRAINT IF EXISTS channels_server_id_platform_channel_id_key;
+ALTER TABLE IF EXISTS ONLY public.channels DROP CONSTRAINT IF EXISTS channels_pkey;
+ALTER TABLE IF EXISTS ONLY public.channel_rules DROP CONSTRAINT IF EXISTS channel_rules_pkey;
+ALTER TABLE IF EXISTS ONLY public.channel_checks DROP CONSTRAINT IF EXISTS channel_checks_pkey;
+ALTER TABLE IF EXISTS ONLY public.bug_reports DROP CONSTRAINT IF EXISTS bug_reports_pkey;
+ALTER TABLE IF EXISTS ONLY public.bot_accounts DROP CONSTRAINT IF EXISTS bot_accounts_pkey;
+ALTER TABLE IF EXISTS ONLY public.admin_users DROP CONSTRAINT IF EXISTS admin_users_username_key;
+ALTER TABLE IF EXISTS ONLY public.admin_users DROP CONSTRAINT IF EXISTS admin_users_pkey;
+ALTER TABLE IF EXISTS public.bug_reports ALTER COLUMN id DROP DEFAULT;
+DROP VIEW IF EXISTS public.wrong_decision_events;
+DROP TABLE IF EXISTS public.service_status;
+DROP TABLE IF EXISTS public.server_exempt_roles;
+DROP TABLE IF EXISTS public.schema_migrations;
+DROP TABLE IF EXISTS public.rate_limits;
+DROP TABLE IF EXISTS public.moderation_events;
+DROP TABLE IF EXISTS public.channels;
+DROP TABLE IF EXISTS public.channel_rules;
+DROP TABLE IF EXISTS public.channel_checks;
+DROP SEQUENCE IF EXISTS public.bug_reports_id_seq;
+DROP VIEW IF EXISTS public.bug_report_overview;
+DROP TABLE IF EXISTS public.servers;
+DROP TABLE IF EXISTS public.bug_reports;
+DROP TABLE IF EXISTS public.bot_accounts;
+DROP TABLE IF EXISTS public.admin_users;
+DROP FUNCTION IF EXISTS public.set_updated_at();
+DROP TYPE IF EXISTS public.server_status;
+DROP TYPE IF EXISTS public.moderation_model;
+DROP TYPE IF EXISTS public.moderation_level;
+DROP TYPE IF EXISTS public.moderation_category;
+DROP TYPE IF EXISTS public.moderation_action;
+DROP TYPE IF EXISTS public.chat_language;
+DROP TYPE IF EXISTS public.channel_status;
+DROP TYPE IF EXISTS public.bug_report_status;
 --
 -- Name: bug_report_status; Type: TYPE; Schema: public; Owner: -
 --
@@ -453,117 +519,154 @@ ALTER TABLE ONLY public.bug_reports ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
+-- Data for Name: admin_users; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.admin_users (id, username, password_hash, role, last_login_at, created_at, updated_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: bot_accounts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.bot_accounts (platform, platform_user_id, name, refresh_token, access_token, access_expires_at, created_at, updated_at) FROM stdin;
+\.
+
+
+--
 -- Data for Name: bug_reports; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.bug_reports VALUES (1, 1, '200000000000000001', 'DemoMod', 'Edited phishing link took 4 seconds to delete', 'A member edited a clean message into a crypto giveaway link on #general. The bot removed it after a brief delay.', NULL, '2026-12-07 19:15:00+00', 'open', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.bug_reports VALUES (2, 2, '900000001', 'DemoStreamer', 'Twitch /mod reminder shown after re-modding bot', 'Reminder cleared automatically after the next 60-second moderator sync cycle.', NULL, '2026-12-06 11:30:00+00', 'resolved', '2026-12-08 23:18:34.220631+00');
+COPY public.bug_reports (id, server_id, reporter_platform_id, reporter_name, title, description, screenshot_path, created_at, status, updated_at) FROM stdin;
+1	1	200000000000000001	DemoMod	Edited phishing link took 4 seconds to delete	A member edited a clean message into a crypto giveaway link on #general. The bot removed it after a brief delay.	\N	2026-12-07 19:15:00+00	open	2026-12-08 23:49:00.591509+00
+2	2	900000001	DemoStreamer	Twitch /mod reminder shown after re-modding bot	Reminder cleared automatically after the next 60-second moderator sync cycle.	\N	2026-12-06 11:30:00+00	resolved	2026-12-08 23:49:00.591509+00
+\.
 
 
 --
 -- Data for Name: channel_checks; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.channel_checks VALUES (1, '2026-12-01', 142);
-INSERT INTO public.channel_checks VALUES (1, '2026-12-02', 189);
-INSERT INTO public.channel_checks VALUES (1, '2026-12-03', 165);
-INSERT INTO public.channel_checks VALUES (1, '2026-12-04', 210);
-INSERT INTO public.channel_checks VALUES (1, '2026-12-05', 248);
-INSERT INTO public.channel_checks VALUES (1, '2026-12-06', 195);
-INSERT INTO public.channel_checks VALUES (1, '2026-12-07', 231);
-INSERT INTO public.channel_checks VALUES (2, '2026-12-05', 74);
-INSERT INTO public.channel_checks VALUES (2, '2026-12-06', 88);
-INSERT INTO public.channel_checks VALUES (2, '2026-12-07', 95);
+COPY public.channel_checks (channel_id, day, checked) FROM stdin;
+1	2026-12-01	142
+1	2026-12-02	189
+1	2026-12-03	165
+1	2026-12-04	210
+1	2026-12-05	248
+1	2026-12-06	195
+1	2026-12-07	231
+2	2026-12-05	74
+2	2026-12-06	88
+2	2026-12-07	95
+\.
 
 
 --
 -- Data for Name: channel_rules; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.channel_rules VALUES (1, 'racism', 'balanced', 'timeout', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (1, 'harassment', 'balanced', 'delete', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (1, 'profanity', 'relaxed', 'flag', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (1, 'scam', 'balanced', 'delete', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (2, 'racism', 'balanced', 'timeout', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (2, 'harassment', 'balanced', 'delete', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (2, 'profanity', 'relaxed', 'flag', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (2, 'scam', 'balanced', 'delete', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (3, 'racism', 'balanced', 'timeout', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (3, 'harassment', 'balanced', 'delete', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (3, 'profanity', 'relaxed', 'flag', '2026-12-08 23:18:34.220631+00');
-INSERT INTO public.channel_rules VALUES (3, 'scam', 'balanced', 'delete', '2026-12-08 23:18:34.220631+00');
+COPY public.channel_rules (channel_id, category, level, action, updated_at) FROM stdin;
+1	racism	balanced	timeout	2026-12-08 23:49:00.591509+00
+1	harassment	balanced	delete	2026-12-08 23:49:00.591509+00
+1	profanity	relaxed	flag	2026-12-08 23:49:00.591509+00
+1	scam	balanced	delete	2026-12-08 23:49:00.591509+00
+2	racism	balanced	timeout	2026-12-08 23:49:00.591509+00
+2	harassment	balanced	delete	2026-12-08 23:49:00.591509+00
+2	profanity	relaxed	flag	2026-12-08 23:49:00.591509+00
+2	scam	balanced	delete	2026-12-08 23:49:00.591509+00
+3	racism	balanced	timeout	2026-12-08 23:49:00.591509+00
+3	harassment	balanced	delete	2026-12-08 23:49:00.591509+00
+3	profanity	relaxed	flag	2026-12-08 23:49:00.591509+00
+3	scam	balanced	delete	2026-12-08 23:49:00.591509+00
+\.
 
 
 --
 -- Data for Name: channels; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.channels OVERRIDING SYSTEM VALUE VALUES (1, 1, 1, '500000000000000001', 'general', 'basal-mini', 'pl', 'active', '2026-12-08 23:18:34.220631+00', '2026-12-08 23:18:34.220631+00', 600, 3, 60);
-INSERT INTO public.channels OVERRIDING SYSTEM VALUE VALUES (2, 1, 2, '500000000000000002', 'english-chat', 'basal-pico', 'en', 'active', '2026-12-08 23:18:34.220631+00', '2026-12-08 23:18:34.220631+00', 300, 2, 1440);
-INSERT INTO public.channels OVERRIDING SYSTEM VALUE VALUES (3, 2, 1, '900000001', 'DemoStreamer', 'basal-mini', 'en', 'active', '2026-12-08 23:18:34.220631+00', '2026-12-08 23:18:34.220631+00', 600, 0, 60);
+COPY public.channels (id, server_id, slot, platform_channel_id, name, model, language, status, created_at, updated_at, timeout_seconds, escalation_after, escalation_window_minutes) FROM stdin;
+1	1	1	500000000000000001	general	basal-mini	pl	active	2026-12-08 23:49:00.591509+00	2026-12-08 23:49:00.591509+00	600	3	60
+2	1	2	500000000000000002	english-chat	basal-pico	en	active	2026-12-08 23:49:00.591509+00	2026-12-08 23:49:00.591509+00	300	2	1440
+3	2	1	900000001	DemoStreamer	basal-mini	en	active	2026-12-08 23:49:00.591509+00	2026-12-08 23:49:00.591509+00	600	0	60
+\.
 
 
 --
 -- Data for Name: moderation_events; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.moderation_events OVERRIDING SYSTEM VALUE VALUES (1, 1, '500000000000000001', 'general', '600000000000000001', '700000000000000001', 'DemoChatter1', 'scam', 'balanced', 'basal-mini', 'delete', 'Free Nitro giveaway! Claim fast at scam-demo.invalid/gift', 0.96, NULL, '2026-12-06 14:10:00+00', false, NULL, 'pl');
-INSERT INTO public.moderation_events OVERRIDING SYSTEM VALUE VALUES (2, 1, '500000000000000001', 'general', '600000000000000002', '700000000000000002', 'DemoChatter2', 'harassment', 'balanced', 'basal-mini', 'delete', 'Synthetic sample toxic insult for demo log.', 0.91, NULL, '2026-12-06 18:22:00+00', false, NULL, 'pl');
-INSERT INTO public.moderation_events OVERRIDING SYSTEM VALUE VALUES (3, 1, '500000000000000001', 'general', '600000000000000003', '700000000000000002', 'DemoChatter2', 'harassment', 'balanced', 'basal-mini', 'timeout', 'Synthetic repeat insult triggering escalation.', 0.93, NULL, '2026-12-06 18:25:00+00', false, NULL, 'pl');
-INSERT INTO public.moderation_events OVERRIDING SYSTEM VALUE VALUES (4, 1, '500000000000000001', 'general', '600000000000000004', '700000000000000003', 'DemoGamer', 'profanity', 'relaxed', 'basal-mini', 'flag', 'This raid boss destroyed our team again!', 0.74, NULL, '2026-12-07 08:50:00+00', true, '2026-12-07 09:05:00+00', 'pl');
-INSERT INTO public.moderation_events OVERRIDING SYSTEM VALUE VALUES (5, 1, '500000000000000001', 'general', '600000000000000005', '700000000000000004', 'DemoSpammer', 'racism', 'balanced', 'basal-mini', 'timeout', 'Synthetic sample hate-speech message for demo.', 0.95, NULL, '2026-12-07 15:40:00+00', false, NULL, 'pl');
-INSERT INTO public.moderation_events OVERRIDING SYSTEM VALUE VALUES (6, 1, '500000000000000001', 'general', '600000000000000006', '700000000000000005', 'DemoTrader', 'scam', 'balanced', 'basal-mini', 'flag', 'Check out the official patch notes link on discord.com!', 0.72, NULL, '2026-12-07 17:00:00+00', true, '2026-12-07 17:12:00+00', 'pl');
+COPY public.moderation_events (id, channel_id, platform_channel_id, channel_name, platform_message_id, author_platform_id, author_name, category, level, model, action, content, score, failure, created_at, is_wrong, marked_wrong_at, language) FROM stdin;
+1	1	500000000000000001	general	600000000000000001	700000000000000001	DemoChatter1	scam	balanced	basal-mini	delete	Free Nitro giveaway! Claim fast at scam-demo.invalid/gift	0.96	\N	2026-12-06 14:10:00+00	f	\N	pl
+2	1	500000000000000001	general	600000000000000002	700000000000000002	DemoChatter2	harassment	balanced	basal-mini	delete	Synthetic sample toxic insult for demo log.	0.91	\N	2026-12-06 18:22:00+00	f	\N	pl
+3	1	500000000000000001	general	600000000000000003	700000000000000002	DemoChatter2	harassment	balanced	basal-mini	timeout	Synthetic repeat insult triggering escalation.	0.93	\N	2026-12-06 18:25:00+00	f	\N	pl
+4	1	500000000000000001	general	600000000000000004	700000000000000003	DemoGamer	profanity	relaxed	basal-mini	flag	This raid boss destroyed our team again!	0.74	\N	2026-12-07 08:50:00+00	t	2026-12-07 09:05:00+00	pl
+5	1	500000000000000001	general	600000000000000005	700000000000000004	DemoSpammer	racism	balanced	basal-mini	timeout	Synthetic sample hate-speech message for demo.	0.95	\N	2026-12-07 15:40:00+00	f	\N	pl
+6	1	500000000000000001	general	600000000000000006	700000000000000005	DemoTrader	scam	balanced	basal-mini	flag	Check out the official patch notes link on discord.com!	0.72	\N	2026-12-07 17:00:00+00	t	2026-12-07 17:12:00+00	pl
+\.
 
 
 --
 -- Data for Name: rate_limits; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+COPY public.rate_limits (bucket, hit_at) FROM stdin;
+\.
 
 
 --
 -- Data for Name: schema_migrations; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.schema_migrations VALUES ('0001_initial_schema', '2026-12-08 23:18:33.010915+00');
-INSERT INTO public.schema_migrations VALUES ('0002_moderation_exemptions', '2026-12-08 23:18:33.153846+00');
-INSERT INTO public.schema_migrations VALUES ('0003_bot_accounts', '2026-12-08 23:18:33.219624+00');
-INSERT INTO public.schema_migrations VALUES ('0004_bot_moderator', '2026-12-08 23:18:33.28646+00');
-INSERT INTO public.schema_migrations VALUES ('0005_channel_timeout', '2026-12-08 23:18:33.351975+00');
-INSERT INTO public.schema_migrations VALUES ('0006_escalation', '2026-12-08 23:18:33.418701+00');
-INSERT INTO public.schema_migrations VALUES ('0007_event_feedback', '2026-12-08 23:18:33.485781+00');
-INSERT INTO public.schema_migrations VALUES ('0008_log_filter_indexes', '2026-12-08 23:18:33.552519+00');
-INSERT INTO public.schema_migrations VALUES ('0009_weekly_reports', '2026-12-08 23:18:33.62152+00');
-INSERT INTO public.schema_migrations VALUES ('0010_scam_category', '2026-12-08 23:18:33.692973+00');
-INSERT INTO public.schema_migrations VALUES ('0011_bug_reports', '2026-12-08 23:18:33.769586+00');
-INSERT INTO public.schema_migrations VALUES ('0012_admin_panel', '2026-12-08 23:18:33.903931+00');
-INSERT INTO public.schema_migrations VALUES ('0013_admin_hardening', '2026-12-08 23:18:33.987111+00');
-INSERT INTO public.schema_migrations VALUES ('0014_report_verification_and_limits', '2026-12-08 23:18:34.066182+00');
-INSERT INTO public.schema_migrations VALUES ('0015_report_manual_sent_at', '2026-12-08 23:18:34.136907+00');
-INSERT INTO public.schema_migrations VALUES ('0016_rate_limits', '2026-12-08 23:18:34.180918+00');
+COPY public.schema_migrations (name, applied_at) FROM stdin;
+0001_initial_schema	2026-12-08 23:48:59.27365+00
+0002_moderation_exemptions	2026-12-08 23:48:59.370912+00
+0003_bot_accounts	2026-12-08 23:48:59.435184+00
+0004_bot_moderator	2026-12-08 23:48:59.5353+00
+0005_channel_timeout	2026-12-08 23:48:59.602351+00
+0006_escalation	2026-12-08 23:48:59.669046+00
+0007_event_feedback	2026-12-08 23:48:59.736502+00
+0008_log_filter_indexes	2026-12-08 23:48:59.8021+00
+0009_weekly_reports	2026-12-08 23:48:59.873975+00
+0010_scam_category	2026-12-08 23:48:59.952679+00
+0011_bug_reports	2026-12-08 23:49:00.024045+00
+0012_admin_panel	2026-12-08 23:49:00.102691+00
+0013_admin_hardening	2026-12-08 23:49:00.185889+00
+0014_report_verification_and_limits	2026-12-08 23:49:00.257503+00
+0015_report_manual_sent_at	2026-12-08 23:49:00.379764+00
+0016_rate_limits	2026-12-08 23:49:00.448776+00
+0017_cleanup_and_admin_indexes	2026-12-08 23:49:00.524399+00
+\.
 
 
 --
 -- Data for Name: server_exempt_roles; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.server_exempt_roles VALUES (1, '400000000000000002');
+COPY public.server_exempt_roles (server_id, platform_role_id) FROM stdin;
+1	400000000000000002
+\.
 
 
 --
 -- Data for Name: servers; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.servers OVERRIDING SYSTEM VALUE VALUES (1, 'discord', '300000000000000001', 'Demo Community', 'active', '2026-12-08 23:18:34.220631+00', '2026-12-08 23:18:34.220631+00', true, NULL, 'demo-reports@example.com', 'pl', NULL, '2026-12-06 10:00:00+00', NULL, NULL, NULL, NULL);
-INSERT INTO public.servers OVERRIDING SYSTEM VALUE VALUES (2, 'twitch', '900000001', 'DemoStreamer', 'active', '2026-12-08 23:18:34.220631+00', '2026-12-08 23:18:34.220631+00', true, true, NULL, 'en', NULL, NULL, NULL, NULL, NULL, NULL);
+COPY public.servers (id, platform, platform_server_id, name, status, created_at, updated_at, admins_exempt, bot_is_moderator, report_email, report_language, report_sent_at, report_email_verified_at, report_verify_token_hash, report_verify_sent_at, report_verify_expires_at, report_manual_sent_at) FROM stdin;
+1	discord	300000000000000001	Demo Community	active	2026-12-08 23:49:00.591509+00	2026-12-08 23:49:00.591509+00	t	\N	demo-reports@example.com	pl	\N	2026-12-06 10:00:00+00	\N	\N	\N	\N
+2	twitch	900000001	DemoStreamer	active	2026-12-08 23:49:00.591509+00	2026-12-08 23:49:00.591509+00	t	t	\N	en	\N	\N	\N	\N	\N	\N
+\.
 
 
 --
 -- Data for Name: service_status; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.service_status VALUES ('discord-bot', '2026-12-07 20:00:00+00');
-INSERT INTO public.service_status VALUES ('twitch-bot', '2026-12-07 20:00:00+00');
+COPY public.service_status (service, seen_at) FROM stdin;
+discord-bot	2026-12-07 20:00:00+00
+twitch-bot	2026-12-07 20:00:00+00
+\.
 
 
 --
@@ -722,6 +825,13 @@ ALTER TABLE ONLY public.service_status
 
 
 --
+-- Name: idx_bug_reports_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bug_reports_created_at ON public.bug_reports USING btree (created_at);
+
+
+--
 -- Name: idx_bug_reports_server_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -750,10 +860,24 @@ CREATE INDEX idx_rate_limits_hit_at ON public.rate_limits USING btree (hit_at);
 
 
 --
+-- Name: idx_servers_removed_updated_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_servers_removed_updated_at ON public.servers USING btree (updated_at) WHERE (status = 'removed'::public.server_status);
+
+
+--
 -- Name: idx_servers_report_verify_token_hash; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_servers_report_verify_token_hash ON public.servers USING btree (report_verify_token_hash) WHERE (report_verify_token_hash IS NOT NULL);
+
+
+--
+-- Name: idx_servers_unverified_report_expires; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_servers_unverified_report_expires ON public.servers USING btree (report_verify_expires_at) WHERE ((status = 'active'::public.server_status) AND (report_email_verified_at IS NULL) AND (report_verify_expires_at IS NOT NULL));
 
 
 --
@@ -810,6 +934,20 @@ CREATE INDEX moderation_events_channel_wrong_id_idx ON public.moderation_events 
 --
 
 CREATE INDEX moderation_events_is_wrong_idx ON public.moderation_events USING btree (id DESC) WHERE is_wrong;
+
+
+--
+-- Name: moderation_events_unstripped_created_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moderation_events_unstripped_created_at_idx ON public.moderation_events USING btree (created_at) WHERE ((content IS NOT NULL) OR (author_platform_id IS NOT NULL) OR (author_name IS NOT NULL));
+
+
+--
+-- Name: moderation_events_wrong_marked_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moderation_events_wrong_marked_idx ON public.moderation_events USING btree (marked_wrong_at DESC NULLS LAST, id DESC) WHERE is_wrong;
 
 
 --
@@ -906,4 +1044,5 @@ ALTER TABLE ONLY public.server_exempt_roles
 -- PostgreSQL database dump complete
 --
 
+\unrestrict q6FfEwQ2WpXgCNPBkgviVxxIqGOfgiexe255Qejowqze9aeOkZd6684OXS0vpLE
 

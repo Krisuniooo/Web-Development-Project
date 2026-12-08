@@ -183,7 +183,7 @@ docker compose exec -T db psql -U app -d app -v ON_ERROR_STOP=1 < database/dump.
 docker compose exec -T db pg_dump -U app -d app --no-owner --no-privileges --inserts \
   --exclude-table-data=public.admin_users --exclude-table-data=public.bot_accounts > database/dump.sql
 ```
-Nowe migracje dodaje się jako kolejne pliki `database/migrations/0017_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji. Plik `database/dump.sql` zawiera kompletny schemat (typy ENUM, wyzwalacze `set_updated_at()`, widoki `bug_report_overview` i `wrong_decision_events`, zapis `schema_migrations`) oraz wyłącznie syntetyczne dane demo bez haseł i tokenów OAuth (konto administratora zakłada się lokalnie poleceniem `bin/create-admin.php`).
+Nowe migracje dodaje się jako kolejne pliki `database/migrations/0018_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji. Plik `database/dump.sql` zawiera kompletny schemat (typy ENUM, wyzwalacze `set_updated_at()`, widoki `bug_report_overview` i `wrong_decision_events`, zapis `schema_migrations`) oraz wyłącznie syntetyczne dane demo bez haseł i tokenów OAuth (konto administratora zakłada się lokalnie poleceniem `bin/create-admin.php`).
 
 ### Sprawdzenie jednej wiadomości i pomiar modeli
 ```shell

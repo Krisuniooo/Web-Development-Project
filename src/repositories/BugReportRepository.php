@@ -155,7 +155,7 @@ final class BugReportRepository
                     title, description, screenshot_path, status, created_at, updated_at
              FROM bug_report_overview
              $where
-             ORDER BY (status = 'open') DESC, created_at DESC, id DESC
+             ORDER BY status ASC, created_at DESC, id DESC
              LIMIT :limit",
         );
 
@@ -309,6 +309,29 @@ final class BugReportRepository
         $statement->execute();
 
         return (int) $statement->fetchColumn();
+    }
+
+    /**
+     * Read-only count of bug reports older than $days and their screenshots (used by bin/cleanup.php --dry-run).
+     *
+     * @return array{bugs: int, screenshots: int}
+     */
+    public function countOlderThan(int $days = self::KEEP_DAYS): array
+    {
+        $statement = $this->pdo->prepare(
+            "SELECT COUNT(*) AS bugs,
+                    COUNT(DISTINCT screenshot_path) FILTER (WHERE screenshot_path IS NOT NULL AND screenshot_path <> '') AS screenshots
+             FROM bug_reports
+             WHERE created_at < now() - make_interval(days => :days)",
+        );
+        $statement->bindValue('days', max(1, $days), PDO::PARAM_INT);
+        $statement->execute();
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return [
+            'bugs' => is_array($row) ? (int) ($row['bugs'] ?? 0) : 0,
+            'screenshots' => is_array($row) ? (int) ($row['screenshots'] ?? 0) : 0,
+        ];
     }
 
     /**

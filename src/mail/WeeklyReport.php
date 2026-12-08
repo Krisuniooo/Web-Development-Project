@@ -12,6 +12,7 @@ use App\Repository\ModerationEventRepository;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
+use RuntimeException;
 
 /**
  * Collects 7-day moderation statistics for one server and renders a localized (EN/PL) plain-text + HTML digest email.
@@ -20,6 +21,34 @@ use PDO;
 final class WeeklyReport
 {
     public const PERIOD_DAYS = 7;
+
+    /** Checks that APP_URL is an absolute http:// or https:// origin with no credentials, subpath, query, or fragment. */
+    public static function isValidAppUrl(string $appUrl): bool
+    {
+        $url = trim($appUrl);
+
+        if ($url === '' || preg_match('/[\r\n\0\s]/', $url) === 1) {
+            return false;
+        }
+
+        $parts = parse_url($url);
+
+        if (!is_array($parts)) {
+            return false;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = (string) ($parts['host'] ?? '');
+        $path = (string) ($parts['path'] ?? '');
+
+        return in_array($scheme, ['http', 'https'], true)
+            && $host !== ''
+            && !isset($parts['user'])
+            && !isset($parts['pass'])
+            && !isset($parts['query'])
+            && !isset($parts['fragment'])
+            && ($path === '' || $path === '/');
+    }
 
     /**
      * Reads aggregate 7-day statistics for a server from PostgreSQL, reusing the same queries as Overview.
@@ -98,10 +127,16 @@ final class WeeklyReport
      */
     public static function render(array $stats, string $language, string $appUrl, ?string $appName = null): array
     {
+        $cleanAppUrl = trim($appUrl);
+
+        if (!self::isValidAppUrl($cleanAppUrl)) {
+            throw new RuntimeException('APP_URL must be a valid http:// or https:// base URL');
+        }
+
         $lang = Lang::forCode($language);
         $lang->usePlatform($stats['platform']);
         $appName ??= (string) (Config::load('app')['name'] ?? 'ChatWarden');
-        $panelUrl = rtrim($appUrl, '/') . '/app';
+        $panelUrl = rtrim($cleanAppUrl, '/') . '/app';
         // sanitize newlines from server names before placing them in the Subject header
         $cleanServerName = trim((string) preg_replace('/[\r\n\0]+/', ' ', $stats['serverName']));
         $period = $stats['periodStart'] . ' - ' . $stats['periodEnd'];
@@ -261,9 +296,15 @@ HTML;
      */
     public static function renderVerification(string $language, string $appUrl, string $token, ?string $appName = null): array
     {
+        $cleanAppUrl = trim($appUrl);
+
+        if (!self::isValidAppUrl($cleanAppUrl)) {
+            throw new RuntimeException('APP_URL must be a valid http:// or https:// base URL');
+        }
+
         $lang = Lang::forCode($language);
         $appName ??= (string) (Config::load('app')['name'] ?? 'ChatWarden');
-        $verifyUrl = rtrim($appUrl, '/') . '/report/verify?token=' . urlencode($token);
+        $verifyUrl = rtrim($cleanAppUrl, '/') . '/report/verify?token=' . urlencode($token);
         $subject = sprintf($lang->text('report.verify_email.subject'), $appName);
         $heading = $lang->text('report.verify_email.heading');
         $body = sprintf($lang->text('report.verify_email.body'), $appName);

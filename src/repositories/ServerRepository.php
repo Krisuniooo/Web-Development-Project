@@ -56,7 +56,11 @@ final class ServerRepository
     public function markRemoved(string $platform, string $platformServerId): void
     {
         $statement = $this->pdo->prepare(
-            "UPDATE servers SET status = 'removed'
+            "UPDATE servers
+             SET status = 'removed',
+                 report_email = CASE WHEN report_email_verified_at IS NULL THEN NULL ELSE report_email END,
+                 report_verify_token_hash = NULL,
+                 report_verify_expires_at = NULL
              WHERE platform = :platform AND platform_server_id = :platform_server_id AND status = 'active'",
         );
         $statement->execute([
@@ -73,7 +77,11 @@ final class ServerRepository
     public function markRemovedExcept(string $platform, array $platformServerIds): void
     {
         $statement = $this->pdo->prepare(
-            "UPDATE servers SET status = 'removed'
+            "UPDATE servers
+             SET status = 'removed',
+                 report_email = CASE WHEN report_email_verified_at IS NULL THEN NULL ELSE report_email END,
+                 report_verify_token_hash = NULL,
+                 report_verify_expires_at = NULL
              WHERE platform = :platform AND status = 'active' AND platform_server_id <> ALL (CAST(:kept AS TEXT[]))",
         );
         $statement->execute([
@@ -386,14 +394,15 @@ final class ServerRepository
     public function verifyReportEmailByTokenHash(string $tokenHash): ?array
     {
         $statement = $this->pdo->prepare(
-            'UPDATE servers
+            "UPDATE servers
              SET report_email_verified_at = now(),
                  report_verify_token_hash = NULL,
                  report_verify_expires_at = NULL
              WHERE report_verify_token_hash = :token_hash
+               AND status = 'active'
                AND report_verify_expires_at > now()
                AND report_email IS NOT NULL
-             RETURNING platform, name, report_email',
+             RETURNING platform, name, report_email",
         );
         $statement->execute(['token_hash' => $tokenHash]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
@@ -535,44 +544,132 @@ final class ServerRepository
     }
 
     /**
-     * Screenshot paths of bug reports belonging to removed servers that deleteRemovedFor() is about to delete,
-     * so bin/cleanup.php can unlink their files after the transaction commits.
+     * Read-only count of removed servers eligible for purge and their bug-report screenshots (used by bin/cleanup.php --dry-run).
      *
-     * @return list<string>
+     * @return array{servers: int, screenshots: int}
      */
-    public function findScreenshotPathsForRemovedServers(int $days): array
+    public function countRemovedWithScreenshots(int $days): array
     {
         $statement = $this->pdo->prepare(
-            "SELECT b.screenshot_path
-             FROM bug_reports b
-             JOIN servers s ON s.id = b.server_id
-             WHERE s.status = 'removed'
-               AND s.updated_at < now() - make_interval(days => :days)
-               AND b.screenshot_path IS NOT NULL",
+            "WITH doomed AS (
+                 SELECT id
+                 FROM servers
+                 WHERE status = 'removed'
+                   AND updated_at < now() - make_interval(days => :days)
+             )
+             SELECT (SELECT COUNT(*) FROM doomed) AS servers,
+                    (SELECT COUNT(DISTINCT b.screenshot_path)
+                     FROM bug_reports b
+                     JOIN doomed d ON d.id = b.server_id
+                     WHERE b.screenshot_path IS NOT NULL AND b.screenshot_path <> '') AS screenshots",
         );
-        $statement->bindValue('days', $days, PDO::PARAM_INT);
+        $statement->bindValue('days', max(1, $days), PDO::PARAM_INT);
         $statement->execute();
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
 
-        return array_values(array_filter(
-            $statement->fetchAll(PDO::FETCH_COLUMN),
-            static fn(mixed $path): bool => is_string($path) && $path !== '',
-        ));
+        return [
+            'servers' => is_array($row) ? (int) ($row['servers'] ?? 0) : 0,
+            'screenshots' => is_array($row) ? (int) ($row['screenshots'] ?? 0) : 0,
+        ];
     }
 
     /**
-     * Deletes the servers the bot left more than $days ago, and with them their channels, rules and events.
-     * Returns how many servers it deleted.
+     * Atomically locks and deletes servers removed for more than $days, returning the exact bug-report screenshot paths
+     * belonging to the deleted servers so bin/cleanup.php can unlink them after commit with no TOCTOU window.
+     *
+     * @return array{deleted: int, screenshotPaths: list<string>}
      */
-    public function deleteRemovedFor(int $days): int
+    public function deleteRemovedWithScreenshots(int $days): array
     {
         // updated_at of a removed server is the time the bot left, since nothing changes the row after that
-        $statement = $this->pdo->prepare(
-            "DELETE FROM servers WHERE status = 'removed' AND updated_at < now() - make_interval(days => :days)",
+        $lockStmt = $this->pdo->prepare(
+            "SELECT id
+             FROM servers
+             WHERE status = 'removed'
+               AND updated_at < now() - make_interval(days => :days)
+             FOR UPDATE",
         );
-        $statement->bindValue('days', $days, PDO::PARAM_INT);
-        $statement->execute();
+        $lockStmt->bindValue('days', max(1, $days), PDO::PARAM_INT);
+        $lockStmt->execute();
+        $ids = array_map('intval', $lockStmt->fetchAll(PDO::FETCH_COLUMN));
 
-        return $statement->rowCount();
+        if ($ids === []) {
+            return ['deleted' => 0, 'screenshotPaths' => []];
+        }
+
+        $idArray = self::intArray($ids);
+
+        $shotsStmt = $this->pdo->prepare(
+            'SELECT DISTINCT screenshot_path
+             FROM bug_reports
+             WHERE server_id = ANY (CAST(:ids AS BIGINT[]))
+               AND screenshot_path IS NOT NULL
+               AND screenshot_path <> \'\'',
+        );
+        $shotsStmt->execute(['ids' => $idArray]);
+        $screenshotPaths = array_values(array_filter(
+            $shotsStmt->fetchAll(PDO::FETCH_COLUMN),
+            static fn(mixed $path): bool => is_string($path) && $path !== '',
+        ));
+
+        $deleteStmt = $this->pdo->prepare(
+            'DELETE FROM servers WHERE id = ANY (CAST(:ids AS BIGINT[]))',
+        );
+        $deleteStmt->execute(['ids' => $idArray]);
+
+        return [
+            'deleted' => $deleteStmt->rowCount(),
+            'screenshotPaths' => $screenshotPaths,
+        ];
+    }
+
+    /**
+     * Read-only count of expired unverified weekly-report email addresses on active servers (used by bin/cleanup.php --dry-run).
+     */
+    public function countExpiredUnverifiedReportEmails(): int
+    {
+        $statement = $this->pdo->query(
+            "SELECT COUNT(*)
+             FROM servers
+             WHERE status = 'active'
+               AND report_email_verified_at IS NULL
+               AND report_verify_expires_at IS NOT NULL
+               AND report_verify_expires_at < now()
+               AND (report_email IS NOT NULL OR report_verify_token_hash IS NOT NULL)",
+        );
+
+        return (int) $statement->fetchColumn();
+    }
+
+    /**
+     * Clears expired, unverified weekly-report email addresses and token hashes on active servers so third-party
+     * addresses typed in error are not kept indefinitely. Leaves report_verify_sent_at intact for cooldown enforcement.
+     */
+    public function clearExpiredUnverifiedReportEmails(): int
+    {
+        $statement = $this->pdo->exec(
+            "UPDATE servers
+             SET report_email = NULL,
+                 report_verify_token_hash = NULL,
+                 report_verify_expires_at = NULL
+             WHERE status = 'active'
+               AND report_email_verified_at IS NULL
+               AND report_verify_expires_at IS NOT NULL
+               AND report_verify_expires_at < now()
+               AND (report_email IS NOT NULL OR report_verify_token_hash IS NOT NULL)",
+        );
+
+        return $statement === false ? 0 : $statement;
+    }
+
+    /**
+     * Formats integers as a PostgreSQL BIGINT[] literal.
+     *
+     * @param list<int> $values
+     */
+    private static function intArray(array $values): string
+    {
+        return '{' . implode(',', array_map(static fn(int $value): string => (string) $value, $values)) . '}';
     }
 
     /**

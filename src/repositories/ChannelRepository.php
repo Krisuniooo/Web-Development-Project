@@ -73,34 +73,35 @@ final class ChannelRepository
         ]);
     }
 
-    /** Adds one to the messages the bot checked on the channel today. */
+    /** Adds one to the messages the bot checked on the channel today (UTC). */
     public function countCheck(int $channelId): void
     {
         $statement = $this->pdo->prepare(
-            'INSERT INTO channel_checks (channel_id, day, checked) VALUES (:channel_id, CURRENT_DATE, 1)
-             ON CONFLICT (channel_id, day) DO UPDATE SET checked = channel_checks.checked + 1',
+            "INSERT INTO channel_checks (channel_id, day, checked)
+             VALUES (:channel_id, CAST(now() AT TIME ZONE 'UTC' AS DATE), 1)
+             ON CONFLICT (channel_id, day) DO UPDATE SET checked = channel_checks.checked + 1",
         );
         $statement->execute(['channel_id' => $channelId]);
     }
 
     /**
-     * How many messages the bot checked on each channel of the server in the last $days days, today included.
+     * How many messages the bot checked on each channel of the server in the last $days UTC days, today included.
      *
      * @return array<int, int> by the channel's id; a channel with no check is left out
      */
     public function countChecksByChannel(string $platform, string $platformServerId, int $days): array
     {
         $statement = $this->pdo->prepare(
-            'SELECT channel_checks.channel_id, SUM(channel_checks.checked) FROM channel_checks
+            "SELECT channel_checks.channel_id, SUM(channel_checks.checked) FROM channel_checks
              JOIN channels ON channels.id = channel_checks.channel_id
              JOIN servers ON servers.id = channels.server_id
              WHERE servers.platform = :platform AND servers.platform_server_id = :platform_server_id
-               AND channel_checks.day > CURRENT_DATE - CAST(:days AS INTEGER)
-             GROUP BY channel_checks.channel_id',
+               AND channel_checks.day >= CAST(now() AT TIME ZONE 'UTC' AS DATE) - (CAST(:days AS INTEGER) - 1)
+             GROUP BY channel_checks.channel_id",
         );
         $statement->bindValue('platform', $platform);
         $statement->bindValue('platform_server_id', $platformServerId);
-        $statement->bindValue('days', $days, PDO::PARAM_INT);
+        $statement->bindValue('days', max(1, $days), PDO::PARAM_INT);
         $statement->execute();
 
         return array_map('intval', $statement->fetchAll(PDO::FETCH_KEY_PAIR));

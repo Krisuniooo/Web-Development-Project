@@ -15,42 +15,113 @@ require_once dirname(__DIR__) . '/vendor/autoload.php';
 //   docker compose exec -T php php bin/send-reports.php --dry-run
 //   docker compose exec -T php php bin/send-reports.php --force
 
+const SEND_REPORTS_LOCK_KEY = 4_172_027;
+
 $dryRun = in_array('--dry-run', $argv, true);
 $force = in_array('--force', $argv, true);
 
-if (!SmtpClient::isConfigured()) {
+if (trim((string) getenv('SMTP_HOST')) === '') {
     Log::line('Weekly reports skipped: SMTP_HOST is not configured.');
     exit(0);
 }
 
-try {
-    $pdo = (new Database())->connect();
-    $servers = new ServerRepository($pdo);
-    $due = $servers->findDueForWeeklyReport(6, $force);
-} catch (Throwable $error) {
-    Log::line('Weekly reports failed to load servers: ' . strtok($error->getMessage(), "\n"));
+$appUrl = trim((string) getenv('APP_URL'));
+
+if (!WeeklyReport::isValidAppUrl($appUrl)) {
+    Log::line('Weekly reports aborted: APP_URL must be a valid http:// or https:// base URL.');
     exit(1);
 }
 
-if ($due === []) {
-    Log::line('Weekly reports: no servers due.');
-    exit(0);
+try {
+    $smtp = SmtpClient::fromEnvironment();
+} catch (Throwable $error) {
+    Log::line('Weekly reports aborted due to invalid SMTP configuration: ' . strtok($error->getMessage(), "\n"));
+    exit(1);
 }
 
-$smtp = SmtpClient::fromEnvironment();
-$appUrl = (string) getenv('APP_URL');
+$acquireLock = static fn(PDO $connection): bool => $connection
+    ->query('SELECT pg_try_advisory_lock(' . SEND_REPORTS_LOCK_KEY . ')')
+    ->fetchColumn() === true;
+
+$pdo = null;
+$lockHeld = false;
 $sent = 0;
 $failed = 0;
 
-foreach ($due as $server) {
-    try {
-        $stats = WeeklyReport::collect($pdo, $server['platform'], $server['platformServerId'], $server['name']);
-        $email = WeeklyReport::render($stats, $server['language'], $appUrl);
+try {
+    $pdo = (new Database())->connect();
 
-        if ($dryRun) {
+    if (!$dryRun) {
+        $lockHeld = $acquireLock($pdo);
+
+        if (!$lockHeld) {
+            Log::line('Weekly reports skipped: another send-reports run is already in progress.');
+            exit(0);
+        }
+    }
+
+    $servers = new ServerRepository($pdo);
+    $due = $servers->findDueForWeeklyReport(6, $force);
+
+    if ($due === []) {
+        Log::line('Weekly reports: no servers due.');
+    }
+
+    foreach ($due as $server) {
+        try {
+            try {
+                $stats = WeeklyReport::collect($pdo, $server['platform'], $server['platformServerId'], $server['name']);
+            } catch (PDOException) {
+                // Reconnect once if the database connection dropped during a long SMTP batch
+                $pdo = (new Database())->connect();
+                $servers = new ServerRepository($pdo);
+
+                if (!$dryRun) {
+                    $lockHeld = $acquireLock($pdo);
+
+                    if (!$lockHeld) {
+                        Log::line('Weekly reports aborted after DB reconnect: another send-reports run acquired the lock.');
+                        $failed++;
+                        break;
+                    }
+                }
+
+                $stats = WeeklyReport::collect($pdo, $server['platform'], $server['platformServerId'], $server['name']);
+            }
+
+            $email = WeeklyReport::render($stats, $server['language'], $appUrl);
+
+            if ($dryRun) {
+                Log::line(sprintf(
+                    'Dry run: would send %s weekly report for %s:%s (checked=%d, acted=%d, failed=%d)',
+                    $server['language'],
+                    $server['platform'],
+                    $server['platformServerId'],
+                    $stats['checked'],
+                    $stats['acted'],
+                    $stats['failed'],
+                ));
+                $sent++;
+                continue;
+            }
+
+            $smtp->send($server['email'], $email['subject'], $email['text'], $email['html']);
+
+            $lostLockAfterSend = false;
+
+            try {
+                $servers->markReportSent($server['platform'], $server['platformServerId']);
+            } catch (PDOException) {
+                // Reconnect once so a DB idle timeout during SMTP I/O does not leave report_sent_at stale
+                $pdo = (new Database())->connect();
+                $servers = new ServerRepository($pdo);
+                $lockHeld = $acquireLock($pdo);
+                $lostLockAfterSend = !$lockHeld;
+                $servers->markReportSent($server['platform'], $server['platformServerId']);
+            }
+
             Log::line(sprintf(
-                'Dry run: would send %s weekly report for %s:%s (checked=%d, acted=%d, failed=%d)',
-                $server['language'],
+                'Weekly report sent for %s:%s (checked=%d, acted=%d, failed=%d)',
                 $server['platform'],
                 $server['platformServerId'],
                 $stats['checked'],
@@ -58,28 +129,30 @@ foreach ($due as $server) {
                 $stats['failed'],
             ));
             $sent++;
-            continue;
-        }
 
-        $smtp->send($server['email'], $email['subject'], $email['text'], $email['html']);
-        $servers->markReportSent($server['platform'], $server['platformServerId']);
-        Log::line(sprintf(
-            'Weekly report sent for %s:%s (checked=%d, acted=%d, failed=%d)',
-            $server['platform'],
-            $server['platformServerId'],
-            $stats['checked'],
-            $stats['acted'],
-            $stats['failed'],
-        ));
-        $sent++;
-    } catch (Throwable $error) {
-        $failed++;
-        Log::line(sprintf(
-            'Weekly report failed for %s:%s: %s',
-            $server['platform'],
-            $server['platformServerId'],
-            strtok($error->getMessage(), "\n"),
-        ));
+            if ($lostLockAfterSend) {
+                Log::line('Weekly reports stopping after DB reconnect: another send-reports run acquired the lock.');
+                break;
+            }
+        } catch (Throwable $error) {
+            $failed++;
+            Log::line(sprintf(
+                'Weekly report failed for %s:%s: %s',
+                $server['platform'],
+                $server['platformServerId'],
+                strtok($error->getMessage(), "\n"),
+            ));
+        }
+    }
+} catch (Throwable $error) {
+    Log::line('Weekly reports failed to load servers: ' . strtok($error->getMessage(), "\n"));
+    exit(1);
+} finally {
+    if ($lockHeld && $pdo instanceof PDO) {
+        try {
+            $pdo->query('SELECT pg_advisory_unlock(' . SEND_REPORTS_LOCK_KEY . ')');
+        } catch (Throwable) {
+        }
     }
 }
 

@@ -215,14 +215,41 @@ final class ImageUpload
         return ['path' => $realFile, 'mime' => $mime];
     }
 
-    /** Removes a previously stored screenshot if it exists safely within the uploads directory. */
-    public function delete(?string $relativePath): void
+    /**
+     * Removes a previously stored screenshot if it exists safely within the uploads directory.
+     * Deliberately skips binary MIME verification so truncated or corrupted files with valid
+     * upload filenames can still be cleaned up. Returns false only if an unexpected path or
+     * filesystem unlink failure occurred.
+     */
+    public function delete(?string $relativePath): bool
     {
-        $resolved = $this->resolveSafeFile($relativePath);
-
-        if ($resolved !== null) {
-            @unlink($resolved['path']);
+        if ($relativePath === null || $relativePath === '') {
+            return true;
         }
+
+        if (preg_match(self::RELATIVE_PATH_PATTERN, $relativePath) !== 1) {
+            return false;
+        }
+
+        $filename = substr($relativePath, strlen(self::RELATIVE_PREFIX));
+        $fullPath = $this->directory . DIRECTORY_SEPARATOR . $filename;
+
+        if (!file_exists($fullPath) && !is_link($fullPath)) {
+            return true;
+        }
+
+        if (is_link($fullPath) || !is_file($fullPath)) {
+            return false;
+        }
+
+        $realDir = realpath($this->directory);
+        $realFile = realpath($fullPath);
+
+        if ($realDir === false || $realFile === false || !str_starts_with($realFile, $realDir . DIRECTORY_SEPARATOR)) {
+            return false;
+        }
+
+        return @unlink($realFile);
     }
 
     /**

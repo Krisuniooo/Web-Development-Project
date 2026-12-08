@@ -31,8 +31,10 @@ final class ImageUploadTest extends TestCase
             $this->assertSame('image/png', $resolved['mime']);
             $this->assertSame(true, is_file($resolved['path']));
 
-            $uploader->delete($pngRes['path']);
+            $this->assertSame(true, $uploader->delete($pngRes['path']));
             $this->assertSame(null, $uploader->resolveSafeFile($pngRes['path']));
+            // Deleting an already-absent file is idempotent
+            $this->assertSame(true, $uploader->delete($pngRes['path']));
 
             $jpgSrc = $this->tempFile(base64_decode(self::TINY_JPG_B64, true));
             $jpgRes = $uploader->storeFile($jpgSrc, filesize($jpgSrc), 'proof.jpeg');
@@ -42,7 +44,18 @@ final class ImageUploadTest extends TestCase
             $this->assertSame(1, preg_match('/^uploads\/[0-9a-f]{32}\.jpg$/', (string) $jpgRes['path']));
             $this->assertSame('image/jpeg', $uploader->resolveSafeFile($jpgRes['path'])['mime'] ?? null);
 
-            $uploader->delete($jpgRes['path']);
+            $this->assertSame(true, $uploader->delete($jpgRes['path']));
+
+            // Corrupt non-image file with a valid stored filename can still be unlinked during cleanup
+            $corruptRel = 'uploads/' . str_repeat('a', 32) . '.png';
+            $corruptAbs = $dir . DIRECTORY_SEPARATOR . str_repeat('a', 32) . '.png';
+            file_put_contents($corruptAbs, 'corrupted-zero-magic-bytes');
+            $this->assertSame(null, $uploader->resolveSafeFile($corruptRel));
+            $this->assertSame(true, $uploader->delete($corruptRel));
+            $this->assertSame(false, file_exists($corruptAbs));
+
+            // Traversal paths are refused by delete()
+            $this->assertSame(false, $uploader->delete('../etc/passwd'));
         } finally {
             $this->removeDir($dir);
         }
