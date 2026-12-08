@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Config;
 use App\Database;
 use App\Discord\DiscordBotClient;
+use App\Mail\SmtpClient;
 use App\Migrator;
 use App\Moderation\MessageClassifier;
 use App\Repository\BotAccountRepository;
@@ -77,6 +78,26 @@ if (!$offline) {
         }
     } catch (Throwable $error) {
         $print(SettingsCheck::STATUS_FAIL, 'PostgreSQL', strtok($error->getMessage(), "\n") ?: 'Connection failed');
+    }
+
+    echo "\n== Email / SMTP ==\n";
+
+    if (!SmtpClient::isConfigured()) {
+        $print(SettingsCheck::STATUS_OK, 'SMTP', 'Disabled (SMTP_HOST is empty)');
+    } else {
+        try {
+            $smtp = SmtpClient::fromEnvironment();
+            $reachable = $smtp->isReachable(3);
+            $print(
+                $reachable ? SettingsCheck::STATUS_OK : SettingsCheck::STATUS_WARN,
+                'SMTP',
+                $reachable
+                    ? 'Reachable at ' . $smtp->endpoint() . ' (220 greeting ok)'
+                    : 'Not reachable at ' . $smtp->endpoint() . ' (Mailpit or SMTP server is down; weekly summaries paused)',
+            );
+        } catch (Throwable $error) {
+            $print(SettingsCheck::STATUS_FAIL, 'SMTP', strtok($error->getMessage(), "\n") ?: 'Invalid SMTP configuration');
+        }
     }
 
     echo "\n== Models ==\n";

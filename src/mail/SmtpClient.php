@@ -125,6 +125,52 @@ final class SmtpClient
         return implode("\r\n", $headers) . "\r\n\r\n" . implode("\r\n", $parts);
     }
 
+    /** Host and port summary for logs and diagnostics (never includes credentials). */
+    public function endpoint(): string
+    {
+        return "{$this->host}:{$this->port}";
+    }
+
+    /**
+     * Checks whether the SMTP server accepts connections and responds with a 220 greeting,
+     * then closes cleanly with QUIT without sending any message.
+     */
+    public function isReachable(int $timeoutSeconds = 2): bool
+    {
+        $timeout = max(1, $timeoutSeconds);
+        $target = ($this->encryption === 'smtps' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->port;
+        $context = stream_context_create([
+            'ssl' => [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+            ],
+        ]);
+
+        $socket = @stream_socket_client($target, $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT, $context);
+
+        if (!is_resource($socket)) {
+            return false;
+        }
+
+        stream_set_timeout($socket, $timeout);
+
+        try {
+            $this->expect($socket, [220]);
+            $this->write($socket, "QUIT\r\n");
+
+            try {
+                $this->readReply($socket);
+            } catch (RuntimeException) {
+            }
+
+            return true;
+        } catch (RuntimeException) {
+            return false;
+        } finally {
+            fclose($socket);
+        }
+    }
+
     /** Sends one email over SMTP; throws RuntimeException on connection, TLS, auth or delivery failure. */
     public function send(string $to, string $subject, string $textBody, string $htmlBody): void
     {

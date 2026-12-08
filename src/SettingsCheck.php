@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 use App\Discord\DiscordClient;
+use App\Mail\SmtpClient;
 use RuntimeException;
 
 /**
@@ -37,6 +38,7 @@ final class SettingsCheck
         self::checkAppKey($env, $results);
         self::checkDiscord($env, $results);
         self::checkTwitch($env, $results);
+        self::checkSmtp($env, $results);
 
         return $results;
     }
@@ -54,6 +56,7 @@ final class SettingsCheck
             'APP_URL', 'APP_KEY',
             'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_BOT_TOKEN',
             'TWITCH_CLIENT_ID', 'TWITCH_CLIENT_SECRET', 'TWITCH_BOT_LOGIN',
+            'SMTP_HOST', 'SMTP_PORT', 'SMTP_FROM', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_ENCRYPTION',
         ];
         $env = [];
 
@@ -279,6 +282,65 @@ final class SettingsCheck
         } else {
             $results[] = self::item(self::STATUS_OK, 'Twitch Bot', 'Bot login format looks valid');
         }
+    }
+
+    /** @param list<array{status: string, name: string, message: string}> $results */
+    private static function checkSmtp(array $env, array &$results): void
+    {
+        $host = self::value($env, 'SMTP_HOST');
+
+        if ($host === '') {
+            $results[] = self::item(self::STATUS_OK, 'SMTP / Email', 'Disabled (optional; set SMTP_HOST=mailpit for local Mailpit)');
+            return;
+        }
+
+        if (preg_match('/[\r\n\0\s]/', $host) === 1) {
+            $results[] = self::item(self::STATUS_FAIL, 'SMTP / Email', 'SMTP_HOST must be a hostname without whitespace');
+            return;
+        }
+
+        $rawPort = self::value($env, 'SMTP_PORT');
+        $port = $rawPort === ''
+            ? SmtpClient::DEFAULT_PORT
+            : filter_var($rawPort, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+
+        if (!is_int($port)) {
+            $results[] = self::item(self::STATUS_FAIL, 'SMTP / Email', 'SMTP_PORT must be an integer between 1 and 65535');
+            return;
+        }
+
+        $from = self::value($env, 'SMTP_FROM');
+        $effectiveFrom = $from === '' ? SmtpClient::DEFAULT_FROM : $from;
+
+        if (!SmtpClient::isValidEmail($effectiveFrom)) {
+            $results[] = self::item(self::STATUS_FAIL, 'SMTP / Email', 'SMTP_FROM must be a valid email address');
+            return;
+        }
+
+        $rawEncryption = self::value($env, 'SMTP_ENCRYPTION');
+        $encryption = $rawEncryption === '' ? 'none' : strtolower($rawEncryption);
+
+        if (!in_array($encryption, SmtpClient::ENCRYPTIONS, true)) {
+            $results[] = self::item(self::STATUS_FAIL, 'SMTP / Email', 'SMTP_ENCRYPTION must be one of: ' . implode(', ', SmtpClient::ENCRYPTIONS));
+            return;
+        }
+
+        $username = self::value($env, 'SMTP_USERNAME');
+        $password = self::value($env, 'SMTP_PASSWORD');
+
+        if (($username === '') !== ($password === '')) {
+            $results[] = self::item(self::STATUS_WARN, 'SMTP / Email', 'SMTP_USERNAME and SMTP_PASSWORD should both be set (or both left empty)');
+            return;
+        }
+
+        $isLocalHost = in_array(strtolower($host), ['mailpit', 'localhost', '127.0.0.1', '::1'], true);
+
+        if ($encryption === 'none' && $username !== '' && !$isLocalHost) {
+            $results[] = self::item(self::STATUS_WARN, 'SMTP / Email', 'SMTP_ENCRYPTION is "none" with credentials on a remote host; use starttls or smtps');
+            return;
+        }
+
+        $results[] = self::item(self::STATUS_OK, 'SMTP / Email', sprintf('Configured (%s:%d, encryption=%s)', $host, $port, $encryption));
     }
 
     private static function looksLikeDiscordBotToken(string $token): bool

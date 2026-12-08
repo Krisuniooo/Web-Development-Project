@@ -105,6 +105,54 @@ final class SettingsCheckTest extends TestCase
         $this->assertSame(SettingsCheck::STATUS_OK, $this->find($validTwitch, 'Twitch Bot')['status']);
     }
 
+    public function testSmtpValidatesOptionalConfigAndNeverLeaksPassword(): void
+    {
+        // Disabled by default when SMTP_HOST is empty
+        $disabled = $this->find($this->validEnv(['SMTP_HOST' => '']), 'SMTP / Email');
+        $this->assertSame(SettingsCheck::STATUS_OK, $disabled['status']);
+        $this->assertSame(true, str_contains($disabled['message'], 'Disabled'));
+
+        // Local Mailpit config passes cleanly
+        $mailpit = $this->find($this->validEnv([
+            'SMTP_HOST' => 'mailpit',
+            'SMTP_PORT' => '1025',
+            'SMTP_FROM' => 'noreply@chatwarden.example',
+            'SMTP_ENCRYPTION' => 'none',
+        ]), 'SMTP / Email');
+        $this->assertSame(SettingsCheck::STATUS_OK, $mailpit['status']);
+
+        // Bad port, sender email, and encryption mode fail
+        $badPort = $this->validEnv(['SMTP_HOST' => 'mailpit', 'SMTP_PORT' => '99999']);
+        $this->assertSame(SettingsCheck::STATUS_FAIL, $this->find($badPort, 'SMTP / Email')['status']);
+
+        $badFrom = $this->validEnv(['SMTP_HOST' => 'mailpit', 'SMTP_FROM' => 'chatwarden@localhost']);
+        $this->assertSame(SettingsCheck::STATUS_FAIL, $this->find($badFrom, 'SMTP / Email')['status']);
+
+        $badEnc = $this->validEnv(['SMTP_HOST' => 'mailpit', 'SMTP_ENCRYPTION' => 'rot13']);
+        $this->assertSame(SettingsCheck::STATUS_FAIL, $this->find($badEnc, 'SMTP / Email')['status']);
+
+        // Half-configured credentials or plaintext auth to a remote host warn without leaking password
+        $secret = 'super-secret-smtp-pass-999';
+        $halfAuth = $this->find($this->validEnv([
+            'SMTP_HOST' => 'smtp.example.com',
+            'SMTP_PORT' => '587',
+            'SMTP_PASSWORD' => $secret,
+            'SMTP_ENCRYPTION' => 'starttls',
+        ]), 'SMTP / Email');
+        $this->assertSame(SettingsCheck::STATUS_WARN, $halfAuth['status']);
+        $this->assertSame(false, str_contains($halfAuth['message'], $secret));
+
+        $plainRemote = $this->find($this->validEnv([
+            'SMTP_HOST' => 'smtp.example.com',
+            'SMTP_PORT' => '587',
+            'SMTP_USERNAME' => 'mailer',
+            'SMTP_PASSWORD' => $secret,
+            'SMTP_ENCRYPTION' => 'none',
+        ]), 'SMTP / Email');
+        $this->assertSame(SettingsCheck::STATUS_WARN, $plainRemote['status']);
+        $this->assertSame(false, str_contains($plainRemote['message'], $secret));
+    }
+
     /** @return array<string, string> */
     private function validEnv(array $overrides = []): array
     {
