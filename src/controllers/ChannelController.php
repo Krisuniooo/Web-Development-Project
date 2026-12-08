@@ -513,7 +513,7 @@ final class ChannelController extends AbstractPanelController
                 $this->redirect(self::REPORT_URL);
             }
 
-            if ($servers->hasRecentReportSent($user['platform'], $managedServer['id'], self::REPORT_COOLDOWN_SECONDS)) {
+            if ($servers->hasRecentManualReportSent($user['platform'], $managedServer['id'], self::REPORT_COOLDOWN_SECONDS)) {
                 $_SESSION['notice'] = ['text' => 'report.send_rate_limited', 'isError' => true];
                 $this->redirect(self::REPORT_URL);
             }
@@ -521,7 +521,7 @@ final class ChannelController extends AbstractPanelController
             $stats = WeeklyReport::collect($pdo, $user['platform'], $managedServer['id'], $managedServer['name']);
             $email = WeeklyReport::render($stats, $settings['language'], (string) getenv('APP_URL'));
             SmtpClient::fromEnvironment()->send($settings['email'], $email['subject'], $email['text'], $email['html']);
-            $servers->markReportSent($user['platform'], $managedServer['id']);
+            $servers->markManualReportSent($user['platform'], $managedServer['id']);
             $_SESSION['notice'] = ['text' => 'report.sent', 'isError' => false];
         } catch (RuntimeException $exception) {
             error_log('Panel could not send weekly report email: ' . strtok($exception->getMessage(), "\n"));

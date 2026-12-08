@@ -203,7 +203,7 @@ final class ServerRepository
     {
         $statement = $this->pdo->prepare(
             "SELECT report_email, CAST(report_language AS TEXT) AS report_language,
-                    to_char(report_sent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS sent_at,
+                    to_char(GREATEST(report_sent_at, report_manual_sent_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS sent_at,
                     to_char(report_email_verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS verified_at
              FROM servers
              WHERE platform = :platform AND platform_server_id = :platform_server_id",
@@ -332,14 +332,14 @@ final class ServerRepository
     }
 
     /** Database-backed per-server cooldown check for manual weekly summary sends (cannot be bypassed by dropping cookies). */
-    public function hasRecentReportSent(string $platform, string $platformServerId, int $cooldownSeconds): bool
+    public function hasRecentManualReportSent(string $platform, string $platformServerId, int $cooldownSeconds): bool
     {
         $statement = $this->pdo->prepare(
             'SELECT 1 FROM servers
              WHERE platform = :platform
                AND platform_server_id = :platform_server_id
-               AND report_sent_at IS NOT NULL
-               AND report_sent_at > now() - make_interval(secs => :seconds)',
+               AND report_manual_sent_at IS NOT NULL
+               AND report_manual_sent_at > now() - make_interval(secs => :seconds)',
         );
         $statement->bindValue('platform', $platform);
         $statement->bindValue('platform_server_id', $platformServerId);
@@ -367,11 +367,24 @@ final class ServerRepository
         return $statement->fetchColumn() !== false;
     }
 
-    /** Records that the weekly email summary was just sent for this server. */
+    /** Records that the scheduled weekly email summary was just sent by cron for this server. */
     public function markReportSent(string $platform, string $platformServerId): void
     {
         $statement = $this->pdo->prepare(
             'UPDATE servers SET report_sent_at = now()
+             WHERE platform = :platform AND platform_server_id = :platform_server_id',
+        );
+        $statement->execute([
+            'platform' => $platform,
+            'platform_server_id' => $platformServerId,
+        ]);
+    }
+
+    /** Records a manual "Send test summary now" delivery without affecting the scheduled weekly cron cadence. */
+    public function markManualReportSent(string $platform, string $platformServerId): void
+    {
+        $statement = $this->pdo->prepare(
+            'UPDATE servers SET report_manual_sent_at = now()
              WHERE platform = :platform AND platform_server_id = :platform_server_id',
         );
         $statement->execute([
