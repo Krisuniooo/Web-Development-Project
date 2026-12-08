@@ -310,7 +310,8 @@ final class DefaultController extends AppController
             $models[] = [
                 'label' => $offers[$slug]['label'] ?? $slug,
                 'languages' => $classifier->languages(),
-                'isReady' => $classifier->isReady(),
+                // cache for 30 s so unauthenticated /status refreshes cannot saturate PHP-FPM while a model starts
+                'isReady' => $classifier->isReadyCached(30),
             ];
         }
 

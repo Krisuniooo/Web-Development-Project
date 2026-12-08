@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Moderation;
 
 use App\Config;
+use App\HealthCache;
 use CurlHandle;
 use RuntimeException;
 
@@ -64,6 +65,28 @@ final class MessageClassifier
         } catch (RuntimeException) {
             return false;
         }
+    }
+
+    /**
+     * Cached wrapper around isReady() for public /status and panel pages so down or starting Basal containers
+     * cannot block PHP-FPM workers on every request.
+     *
+     * @param (callable(): bool)|null $probe optional probe override for unit testing
+     */
+    public function isReadyCached(
+        int $ttlSeconds = 30,
+        ?string $cacheDir = null,
+        ?callable $probe = null,
+        ?int $now = null,
+    ): bool {
+        return HealthCache::remember(
+            'model-health',
+            $this->modelName . ':' . (string) ($this->model['url'] ?? ''),
+            $ttlSeconds,
+            fn(): bool => $probe !== null ? (bool) $probe() : $this->isReady(),
+            $cacheDir,
+            $now,
+        );
     }
 
     /**

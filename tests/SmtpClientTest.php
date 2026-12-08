@@ -139,4 +139,54 @@ final class SmtpClientTest extends TestCase
             @rmdir($dir);
         }
     }
+
+    public function testRfc2047SubjectFoldingFromQuotingEhloHostAndChunkedWrite(): void
+    {
+        $client = new SmtpClient('smtp.example.com', 587, 'noreply@chatwarden.example', 'ChatWarden, Support (Bot)');
+        $subject = '[ChatWarden] Podsumowanie tygodnia — Bardzo Długa Nazwa Serwera Zażółć Gęślą Jaźń';
+        $mime = $client->buildMimeMessage('mod@example.com', $subject, 'text', '<p>html</p>', 'b1');
+
+        // ASCII display name containing RFC 5322 specials must be quoted
+        $this->assertSame(true, str_contains($mime, 'From: "ChatWarden, Support (Bot)" <noreply@chatwarden.example>'));
+
+        // Extract folded Subject header value and verify every RFC 2047 encoded-word is <= 75 chars
+        $this->assertSame(1, preg_match('/^Subject: ([^\r\n]*(?:\r\n [^\r\n]*)*)\r\n/m', $mime, $match));
+        $subjectValue = $match[1];
+        $words = explode("\r\n ", $subjectValue);
+        $this->assertSame(true, count($words) >= 2);
+
+        foreach ($words as $word) {
+            $this->assertSame(true, strlen($word) <= 75);
+            $this->assertSame(1, preg_match('/^=\?UTF-8\?B\?[A-Za-z0-9+\/=]+\?=$/', $word));
+        }
+
+        // Decoding all folded encoded-words must round-trip the exact UTF-8 subject
+        $decoded = '';
+
+        foreach ($words as $word) {
+            $decoded .= (string) base64_decode(substr($word, 10, -2), true);
+        }
+
+        $this->assertSame($subject, $decoded);
+
+        // EHLO hostname derives valid FQDN from sender domain instead of bare container ID
+        $this->assertSame('chatwarden.example', $client->ehloHost());
+
+        // writeAll() reliably writes >8 KiB payloads across socket chunk boundaries
+        $pair = @stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+
+        if (is_array($pair)) {
+            [$writer, $reader] = $pair;
+            stream_set_chunk_size($writer, 1024);
+            stream_set_write_buffer($writer, 1024);
+            $payload = str_repeat("0123456789ABCDEF\r\n", 1500); // 27 KB (> 8 KiB TLS chunk)
+
+            // Spawn non-blocking read while writing via small pipe buffer? On Unix sockets 27 KB fits in kernel buffer
+            SmtpClient::writeAll($writer, $payload);
+            fclose($writer);
+            $received = stream_get_contents($reader);
+            fclose($reader);
+            $this->assertSame($payload, $received);
+        }
+    }
 }

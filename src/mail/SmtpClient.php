@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Config;
+use App\HealthCache;
 use RuntimeException;
 
 /**
@@ -58,10 +59,17 @@ final class SmtpClient
     {
         $host = trim((string) getenv('SMTP_HOST'));
         $rawPort = trim((string) getenv('SMTP_PORT'));
-        $port = $rawPort === '' ? self::DEFAULT_PORT : (int) $rawPort;
+        $port = $rawPort === ''
+            ? self::DEFAULT_PORT
+            : filter_var($rawPort, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+
+        if (!is_int($port)) {
+            throw new RuntimeException('SMTP_PORT must be an integer between 1 and 65535');
+        }
+
         $fromEmail = trim((string) getenv('SMTP_FROM')) ?: self::DEFAULT_FROM;
         $fromName = trim((string) getenv('SMTP_FROM_NAME')) ?: (string) (Config::load('app')['name'] ?? 'ChatWarden');
-        $username = (string) getenv('SMTP_USERNAME');
+        $username = trim((string) getenv('SMTP_USERNAME'));
         $password = (string) getenv('SMTP_PASSWORD');
         $encryption = strtolower(trim((string) getenv('SMTP_ENCRYPTION')) ?: 'none');
 
@@ -92,7 +100,7 @@ final class SmtpClient
         $cleanFromName = self::sanitizeHeader($this->fromName);
         $boundary ??= 'cw_' . bin2hex(random_bytes(12));
         $fromHeader = $cleanFromName !== ''
-            ? sprintf('%s <%s>', self::encodeHeaderValue($cleanFromName), $this->fromEmail)
+            ? sprintf('%s <%s>', self::formatDisplayName($cleanFromName), $this->fromEmail)
             : '<' . $this->fromEmail . '>';
         $domain = substr(strrchr($this->fromEmail, '@') ?: '@localhost', 1);
         $messageId = sprintf('<%s.%s@%s>', date('YmdHis'), bin2hex(random_bytes(8)), $domain);
@@ -184,43 +192,14 @@ final class SmtpClient
         ?callable $probe = null,
         ?int $now = null,
     ): bool {
-        $ttl = max(1, $ttlSeconds);
-        $time = $now ?? time();
-        $dir = rtrim($cacheDir ?? sys_get_temp_dir(), '/\\');
-        $key = hash('sha256', strtolower($this->host) . ':' . $this->port . ':' . $this->encryption);
-        $path = $dir . DIRECTORY_SEPARATOR . 'chatwarden-smtp-health-' . $key . '.json';
-
-        if (is_file($path)) {
-            $raw = @file_get_contents($path);
-            $decoded = is_string($raw) ? json_decode($raw, true) : null;
-
-            if (
-                is_array($decoded)
-                && is_int($decoded['checkedAt'] ?? null)
-                && is_bool($decoded['ok'] ?? null)
-                && ($time - $decoded['checkedAt']) >= 0
-                && ($time - $decoded['checkedAt']) < $ttl
-            ) {
-                return $decoded['ok'];
-            }
-        }
-
-        $ok = $probe !== null ? (bool) $probe() : $this->isReachable($timeoutSeconds);
-        $payload = json_encode(['checkedAt' => $time, 'ok' => $ok]);
-
-        if (is_string($payload) && is_dir($dir) && is_writable($dir)) {
-            $tmp = $path . '.' . bin2hex(random_bytes(6)) . '.tmp';
-
-            if (@file_put_contents($tmp, $payload, LOCK_EX) !== false) {
-                @chmod($tmp, 0600);
-
-                if (!@rename($tmp, $path)) {
-                    @unlink($tmp);
-                }
-            }
-        }
-
-        return $ok;
+        return HealthCache::remember(
+            'smtp-health',
+            strtolower($this->host) . ':' . $this->port . ':' . $this->encryption,
+            $ttlSeconds,
+            fn(): bool => $probe !== null ? (bool) $probe() : $this->isReachable($timeoutSeconds),
+            $cacheDir,
+            $now,
+        );
     }
 
     /** Sends one email over SMTP; throws RuntimeException on connection, TLS, auth or delivery failure. */
@@ -245,7 +224,7 @@ final class SmtpClient
 
         try {
             $this->expect($socket, [220]);
-            $ehloHost = self::ehloHost();
+            $ehloHost = $this->ehloHost();
             $this->command($socket, "EHLO $ehloHost", [250]);
 
             if ($this->encryption === 'starttls') {
@@ -287,13 +266,18 @@ final class SmtpClient
     {
         $plain = base64_encode("\0" . $this->username . "\0" . $this->password);
         $this->write($socket, "AUTH PLAIN $plain\r\n");
-        [$code] = $this->readReply($socket);
+        [$code, $text] = $this->readReply($socket);
 
         if ($code === 235) {
             return;
         }
 
-        // fallback for servers that only advertise AUTH LOGIN
+        // Only fall back to AUTH LOGIN when the server rejects the PLAIN mechanism (504),
+        // never on invalid credentials (535) or unexpected replies.
+        if ($code !== 504) {
+            throw new RuntimeException("SMTP authentication failed ($code): $text");
+        }
+
         $this->command($socket, 'AUTH LOGIN', [334]);
         $this->command($socket, base64_encode($this->username), [334]);
         $this->command($socket, base64_encode($this->password), [235]);
@@ -310,14 +294,35 @@ final class SmtpClient
         return $this->expect($socket, $expected);
     }
 
+    /**
+     * Writes all bytes to the SMTP stream in a loop so TLS streams (which cap single fwrite() calls at 8 KiB)
+     * never fail on multi-part HTML payloads.
+     *
+     * @param resource $socket
+     */
+    public static function writeAll($socket, string $bytes): void
+    {
+        $total = strlen($bytes);
+        $offset = 0;
+
+        while ($offset < $total) {
+            $chunk = $offset === 0 ? $bytes : substr($bytes, $offset);
+            $written = @fwrite($socket, $chunk);
+
+            if ($written === false || $written === 0) {
+                $meta = stream_get_meta_data($socket);
+                $reason = ($meta['timed_out'] ?? false) ? 'timed out' : 'connection closed';
+                throw new RuntimeException("Failed to write to SMTP socket ($reason)");
+            }
+
+            $offset += $written;
+        }
+    }
+
     /** @param resource $socket */
     private function write($socket, string $bytes): void
     {
-        $written = @fwrite($socket, $bytes);
-
-        if ($written === false || $written < strlen($bytes)) {
-            throw new RuntimeException('Failed to write to SMTP socket');
-        }
+        self::writeAll($socket, $bytes);
     }
 
     /**
@@ -381,14 +386,55 @@ final class SmtpClient
         return trim($value);
     }
 
-    /** Uses RFC 2047 UTF-8 Base64 encoding whenever a header contains non-ASCII characters (such as Polish diacritics). */
+    /**
+     * Formats an RFC 5322 From display-name phrase: encodes non-ASCII with RFC 2047 folding,
+     * and quotes ASCII names containing RFC 5322 specials (such as commas, colons, or parentheses).
+     */
+    private static function formatDisplayName(string $value): string
+    {
+        if (preg_match('/[^\x20-\x7E]/', $value) === 1) {
+            return self::encodeHeaderValue($value);
+        }
+
+        if (preg_match('/[()<>@,;:\\\\".\[\]]/', $value) === 1) {
+            return '"' . addcslashes($value, '\\"') . '"';
+        }
+
+        return $value;
+    }
+
+    /**
+     * Encodes non-ASCII headers into RFC 2047 UTF-8 Base64 encoded-words of at most 68 chars each
+     * (well inside RFC 2047's 75-char limit and RFC 5322's 78-char line limit), folded with "\r\n ".
+     */
     private static function encodeHeaderValue(string $value): string
     {
         if (preg_match('/[^\x20-\x7E]/', $value) !== 1) {
             return $value;
         }
 
-        return '=?UTF-8?B?' . base64_encode($value) . '?=';
+        // 42 raw UTF-8 bytes -> 56 Base64 chars -> 68 chars including "=?UTF-8?B?" and "?="
+        $maxChunkBytes = 42;
+        $words = [];
+        $chunk = '';
+        $length = mb_strlen($value, 'UTF-8');
+
+        for ($i = 0; $i < $length; $i++) {
+            $char = mb_substr($value, $i, 1, 'UTF-8');
+
+            if ($chunk !== '' && strlen($chunk) + strlen($char) > $maxChunkBytes) {
+                $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+                $chunk = $char;
+            } else {
+                $chunk .= $char;
+            }
+        }
+
+        if ($chunk !== '') {
+            $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+        }
+
+        return implode("\r\n ", $words);
     }
 
     private static function normalizeNewlines(string $text): string
@@ -396,10 +442,26 @@ final class SmtpClient
         return str_replace(["\r\n", "\r"], "\n", $text);
     }
 
-    private static function ehloHost(): string
+    /**
+     * Derives a valid FQDN for EHLO instead of a bare Docker container ID (which strict MTAs reject with 504).
+     */
+    public function ehloHost(): string
     {
-        $host = gethostname();
+        $candidates = [
+            trim((string) getenv('SMTP_HELO_DOMAIN')),
+            substr(strrchr($this->fromEmail, '@') ?: '', 1),
+            (string) (parse_url(trim((string) getenv('APP_URL')), PHP_URL_HOST) ?: ''),
+            (string) gethostname(),
+        ];
 
-        return is_string($host) && preg_match('/^[A-Za-z0-9.-]+$/', $host) === 1 ? $host : 'localhost';
+        foreach ($candidates as $candidate) {
+            $clean = strtolower(trim($candidate, " \t\r\n."));
+
+            if ($clean !== '' && str_contains($clean, '.') && preg_match('/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/', $clean) === 1) {
+                return $clean;
+            }
+        }
+
+        return 'localhost';
     }
 }

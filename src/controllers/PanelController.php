@@ -543,7 +543,7 @@ final class PanelController extends AbstractPanelController
             'missingPermissions' => $missingPermissions,
             'models' => array_map(fn(string $model): array => [
                 'label' => $offers[$model]['label'] ?? $model,
-                'isReady' => (new MessageClassifier($model))->isReady(),
+                'isReady' => (new MessageClassifier($model))->isReadyCached(15),
             ], $models),
             'days' => $days,
             'periods' => self::OVERVIEW_PERIODS,

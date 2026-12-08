@@ -104,6 +104,38 @@ final class MessageClassifierTest extends TestCase
         $this->assertThrows(RuntimeException::class, fn() => $mini->questions('en', ['nonexistent']));
     }
 
+    public function testIsReadyCachedReusesProbeWithinTtlAndRefreshesAfterExpiry(): void
+    {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cw-model-cache-' . bin2hex(random_bytes(6));
+        mkdir($dir, 0750, true);
+
+        try {
+            $mini = new MessageClassifier('basal-mini');
+            $calls = 0;
+            $ready = true;
+            $probe = static function () use (&$calls, &$ready): bool {
+                $calls++;
+
+                return $ready;
+            };
+
+            $this->assertSame(true, $mini->isReadyCached(30, $dir, $probe, 2000));
+            $this->assertSame(1, $calls);
+
+            $ready = false;
+            $this->assertSame(true, $mini->isReadyCached(30, $dir, $probe, 2029));
+            $this->assertSame(1, $calls);
+
+            $this->assertSame(false, $mini->isReadyCached(30, $dir, $probe, 2030));
+            $this->assertSame(2, $calls);
+        } finally {
+            foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($dir);
+        }
+    }
+
     /**
      * @param array<string, float> $scores
      * @param array<string, string> $levels
