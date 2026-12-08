@@ -18,8 +18,11 @@ use Throwable;
  */
 final class ModerationQueue
 {
-    // how many messages the model checks at once for the bot; the rest wait here, so the time limit counts from sending
+    // how many messages the model checks at once for the bot; the rest wait here, so the time limit counts from sending.
+    // MODERATION_PARALLEL_REQUESTS changes it for a model server that answers several requests at once;
+    // basal-serve --mode gguf answers one at a time, so more requests only make them wait there instead
     public const PARALLEL_REQUESTS = 2;
+    public const MAX_PARALLEL_REQUESTS = 16;
     // a message that waited longer is skipped: acting on it late would confuse the chat
     public const MAX_WAIT_SECONDS = 15;
     // during a raid the flooding channel's oldest messages give way, so the memory stays small
@@ -51,6 +54,8 @@ final class ModerationQueue
     /** @var Closure(string): MessageClassifier */
     private Closure $classifierFactory;
 
+    private int $parallelLimit;
+
     /**
      * @param Closure(array, array<string, float>, list<string>): void $onBroken gets a message that breaks a rule,
      *     its scores and the categories whose rule it breaks
@@ -67,6 +72,15 @@ final class ModerationQueue
     ) {
         $this->clock = $clock ?? static fn(): float => microtime(true);
         $this->classifierFactory = $classifierFactory ?? static fn(string $model): MessageClassifier => new MessageClassifier($model);
+        $this->parallelLimit = self::resolveParallelLimit(getenv('MODERATION_PARALLEL_REQUESTS'));
+    }
+
+    /** The value of MODERATION_PARALLEL_REQUESTS kept within 1..MAX_PARALLEL_REQUESTS; PARALLEL_REQUESTS when unset or not a number. */
+    public static function resolveParallelLimit(string|false $value): int
+    {
+        $parsed = is_string($value) ? filter_var(trim($value), FILTER_VALIDATE_INT) : false;
+
+        return is_int($parsed) ? max(1, min(self::MAX_PARALLEL_REQUESTS, $parsed)) : self::PARALLEL_REQUESTS;
     }
 
     /**
@@ -219,7 +233,7 @@ final class ModerationQueue
     {
         // serve cached, all-off, or expired messages immediately, and send fresh ones while model slots are free
         while ($this->waitingCount > 0) {
-            if ($this->checking >= self::PARALLEL_REQUESTS && !$this->nextWaitingCanFinishLocally()) {
+            if ($this->checking >= $this->parallelLimit && !$this->nextWaitingCanFinishLocally()) {
                 break;
             }
 

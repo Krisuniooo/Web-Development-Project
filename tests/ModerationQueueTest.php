@@ -197,6 +197,16 @@ final class ModerationQueueTest extends TestCase
         );
     }
 
+    public function testResolveParallelLimitReadsEnvAndClampsBounds(): void
+    {
+        $this->assertSame(ModerationQueue::PARALLEL_REQUESTS, ModerationQueue::resolveParallelLimit(false));
+        $this->assertSame(ModerationQueue::PARALLEL_REQUESTS, ModerationQueue::resolveParallelLimit(''));
+        $this->assertSame(ModerationQueue::PARALLEL_REQUESTS, ModerationQueue::resolveParallelLimit('abc'));
+        $this->assertSame(6, ModerationQueue::resolveParallelLimit(' 6 '));
+        $this->assertSame(1, ModerationQueue::resolveParallelLimit('0'));
+        $this->assertSame(ModerationQueue::MAX_PARALLEL_REQUESTS, ModerationQueue::resolveParallelLimit('99'));
+    }
+
     /**
      * @param list<string>|null $checked
      * @param list<string>|null $broken
