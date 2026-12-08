@@ -230,6 +230,11 @@ try {
         await page.goto(`${BASE_URL}/app/limits`, { waitUntil: "domcontentloaded" });
 
         const firstForm = page.locator('form[action="/app/limits/rules"]').first();
+        // Newly connected slot 2 inherits defaults: scam=off
+        const secondForm = page.locator('form[action="/app/limits/rules"]').nth(1);
+        assert.equal(await secondForm.locator('input[name="rules[scam][level]"][value="off"]').isChecked(), true);
+
+        await firstForm.locator('input[name="rules[scam][level]"][value="balanced"]').check({ force: true });
         await firstForm.locator('input[name="escalationAfter"][value="3"]').check({ force: true });
         await firstForm.locator('input[name="escalationWindowMinutes"][value="60"]').check({ force: true });
         await firstForm.locator('input[name="timeoutSeconds"][value="300"]').check({ force: true });
@@ -239,18 +244,21 @@ try {
         ]);
 
         const reloadedForm = page.locator('form[action="/app/limits/rules"]').first();
+        assert.equal(await reloadedForm.locator('input[name="rules[scam][level]"][value="balanced"]').isChecked(), true);
         assert.equal(await reloadedForm.locator('input[name="escalationAfter"][value="3"]').isChecked(), true);
         assert.equal(await reloadedForm.locator('input[name="timeoutSeconds"][value="300"]').isChecked(), true);
 
-        // Open Check a message popup and test a message containing "badword"
+        // Open Check a message popup and test a message containing "badword" and "free nitro"
         await page.click(".limits-check--trigger");
         await page.waitForSelector("#message-check-dialog[open]");
-        await page.fill(".message-check--text", "This has a badword in it");
+        await page.fill(".message-check--text", "This has a badword and free nitro in it");
         await page.click(".message-check--submit");
         await page.waitForSelector(".message-check--result:not([hidden])");
 
         const tableText = await page.locator(".message-check--table").textContent();
         assert.ok(tableText.includes("94%"), `expected 94% profanity score, got: ${tableText}`);
+        assert.ok(tableText.includes("92%"), `expected 92% scam score, got: ${tableText}`);
+        assert.ok(tableText.includes("Spam & scams"), `expected Spam & scams row in check table, got: ${tableText}`);
         await page.click(".message-check--close");
     });
 

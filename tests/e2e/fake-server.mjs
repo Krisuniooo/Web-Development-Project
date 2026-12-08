@@ -104,6 +104,8 @@ function scoreMessage(text, questions) {
             score = 0.91;
         } else if (category === "racism" && lower.includes("slur")) {
             score = 0.95;
+        } else if (category === "scam" && (lower.includes("free nitro") || lower.includes("scam"))) {
+            score = 0.92;
         }
 
         answers[category] = { noul: score };
