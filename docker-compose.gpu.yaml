@@ -1,0 +1,44 @@
+# Opt-in NVIDIA GPU overlay for Windows (Docker Desktop + WSL2) and Linux (NVIDIA Container Toolkit).
+# Run with:
+#   docker compose -f docker-compose.yaml -f docker-compose.gpu.yaml up --build -d
+#
+# Each Basal container checks live free VRAM via nvidia-smi at startup and falls back cleanly to CPU
+# if free VRAM is below BASAL_MIN_VRAM_MB (e.g. when a game or another app is using the GPU).
+#
+# The bots keep sending 2 requests at once: --mode gguf computes one request at a time, so more of them did not
+# speed the GPU up (RTX 3060 on 2026-12-08: mini about 1000 messages/min at 1 or 2, 1095 at 6; pico no gain)
+# and only made each message wait longer, and much longer on the CPU after a fallback.
+services:
+  basal-mini:
+    build:
+      context: .
+      dockerfile: docker/basal/Dockerfile.gpu
+    environment:
+      BASAL_DEVICE: ${BASAL_DEVICE:-auto}
+      BASAL_MIN_VRAM_MB: ${BASAL_MINI_MIN_VRAM_MB:-2500}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # waits for basal-mini to finish loading so it measures the remaining free VRAM accurately
+  basal-pico:
+    build:
+      context: .
+      dockerfile: docker/basal/Dockerfile.gpu
+    environment:
+      BASAL_DEVICE: ${BASAL_DEVICE:-auto}
+      BASAL_MIN_VRAM_MB: ${BASAL_PICO_MIN_VRAM_MB:-1000}
+    depends_on:
+      basal-mini:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

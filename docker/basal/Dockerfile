@@ -7,8 +7,10 @@ RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorc
         --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu \
     && pip install --no-cache-dir "basal @ https://github.com/rkinas/basal/archive/refs/tags/v2.4.1.tar.gz"
 
-# downloads the model file on the first start, into the volume, and prints its path; later starts use that file
-# --model gives the tokenizer and the calibration, --gguf the weights
-CMD gguf="$(hf download "$BASAL_REPO" "$BASAL_FILE" --revision "$BASAL_REVISION" --quiet)" \
-    && exec basal-serve --model "$BASAL_REPO" --revision "$BASAL_REVISION" --mode gguf --gguf "$gguf" \
-        --device cpu --host 0.0.0.0 --port 8000
+# sh cannot run CRLF line endings, which a Windows checkout made before .gitattributes may still have
+COPY docker/basal/entrypoint.sh /usr/local/bin/basal-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/basal-entrypoint.sh && chmod +x /usr/local/bin/basal-entrypoint.sh
+
+ENV BASAL_DEVICE=cpu
+
+CMD ["/usr/local/bin/basal-entrypoint.sh"]

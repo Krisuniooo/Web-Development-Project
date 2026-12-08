@@ -1,0 +1,32 @@
+# basal-serve: NVIDIA CUDA build with automatic free-VRAM fallback to CPU (see docker-compose.gpu.yaml)
+FROM python:3.12-slim
+
+# libgomp1 is required by llama.cpp OpenMP threads when falling back to CPU or during CPU prefill ops
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# GGUF mode executes via llama.cpp (cu124 wheel), so torch stays on the small CPU wheel;
+# nvidia-cuda-runtime-cu12 + nvidia-cublas-cu12 supply libcudart.so.12 / libcublas.so.12 for the cu124 wheel.
+# pinned to the versions tested on 2026-12-08 (nvrtc comes with cublas), like the other packages here
+RUN pip install --no-cache-dir \
+        nvidia-cuda-runtime-cu12==12.9.79 \
+        nvidia-cublas-cu12==12.9.3.13 \
+        nvidia-cuda-nvrtc-cu12==12.9.86 \
+    && pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir llama-cpp-python==0.3.36 --only-binary llama-cpp-python \
+        --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu124 \
+    && pip install --no-cache-dir "basal @ https://github.com/rkinas/basal/archive/refs/tags/v2.4.1.tar.gz" \
+    && printf '%s\n' \
+        /usr/local/lib/python3.12/site-packages/nvidia/cuda_runtime/lib \
+        /usr/local/lib/python3.12/site-packages/nvidia/cublas/lib \
+        > /etc/ld.so.conf.d/nvidia-pip.conf \
+    && ldconfig
+
+# sh cannot run CRLF line endings, which a Windows checkout made before .gitattributes may still have
+COPY docker/basal/entrypoint.sh /usr/local/bin/basal-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/basal-entrypoint.sh && chmod +x /usr/local/bin/basal-entrypoint.sh
+
+ENV BASAL_DEVICE=auto
+
+CMD ["/usr/local/bin/basal-entrypoint.sh"]

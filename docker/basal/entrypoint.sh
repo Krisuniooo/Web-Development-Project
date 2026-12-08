@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+
+# Chooses CUDA when an NVIDIA GPU is exposed with enough free VRAM, otherwise falls back cleanly to CPU.
+# Override with BASAL_DEVICE=cuda or BASAL_DEVICE=cpu, or tune BASAL_MIN_VRAM_MB per model container.
+DEVICE="${BASAL_DEVICE:-auto}"
+MIN_VRAM="${BASAL_MIN_VRAM_MB:-2500}"
+
+if [ "$DEVICE" = "auto" ]; then
+    FREE_MB="$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | awk 'NR==1 { print int($1) }' || true)"
+    if [ -n "$FREE_MB" ] && [ "$FREE_MB" -ge "$MIN_VRAM" ]; then
+        DEVICE="cuda"
+        echo "Basal: NVIDIA GPU detected (${FREE_MB} MiB free >= ${MIN_VRAM} MiB required) -> CUDA" >&2
+    else
+        DEVICE="cpu"
+        echo "Basal: using CPU (free VRAM: ${FREE_MB:-none} MiB, required: ${MIN_VRAM} MiB)" >&2
+    fi
+fi
+
+# basal-serve --mode gguf always asks llama.cpp for full GPU offload (n_gpu_layers=-1);
+# hiding CUDA devices makes a CUDA-enabled llama-cpp-python wheel run cleanly on CPU with 0 VRAM used.
+if [ "$DEVICE" = "cpu" ]; then
+    export CUDA_VISIBLE_DEVICES=""
+fi
+
+# downloads the model file on the first start, into the volume, and prints its path; later starts use that file
+GGUF="$(hf download "$BASAL_REPO" "$BASAL_FILE" --revision "$BASAL_REVISION" --quiet)"
+# --model gives the tokenizer and the calibration, --gguf the weights; in gguf mode --device changes nothing,
+# the GPU is used whenever CUDA can see one
+exec basal-serve --model "$BASAL_REPO" --revision "$BASAL_REVISION" \
+    --mode gguf --gguf "$GGUF" --device "$DEVICE" --host 0.0.0.0 --port 8000

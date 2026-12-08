@@ -1,0 +1,2 @@
+# Keep shell entrypoints LF across Windows, Linux, and macOS so Linux containers always execute them cleanly
+*.sh text eol=lf
