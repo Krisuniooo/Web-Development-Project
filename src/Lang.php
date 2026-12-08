@@ -27,8 +27,16 @@ final class Lang
             $code = preg_match('/^pl\b/i', $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '') === 1 ? 'pl' : self::FALLBACK;
         }
 
+        return self::forCode($code);
+    }
+
+    /** Loads a language explicitly by code (for CLI jobs and emails); unsupported codes fall back to English. */
+    public static function forCode(string $code): self
+    {
+        $resolved = in_array($code, self::SUPPORTED, true) ? $code : self::FALLBACK;
+
         // a text missing from the chosen language is shown in the fallback one
-        return new self($code, array_replace(self::load(self::FALLBACK), self::load($code)));
+        return new self($resolved, array_replace(self::load(self::FALLBACK), self::load($resolved)));
     }
 
     /** @param bool $isHttps whether the site is served over HTTPS, so the cookie can be kept off plain HTTP */
