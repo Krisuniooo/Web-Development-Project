@@ -15,6 +15,7 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
   - **Kanały:** do 2 kanałów na serwer Discorda (lub czat kanału na Twitchu), wybór języka i modelu na karcie kanału, pauzowanie/odłączanie, ostrzeżenie gdy bot jest offline lub brakuje mu uprawnień oraz karta wyjątków (przełącznik administratorów + role).
   - **Limity:** reguły kategorii, sekcja powtórek i wyciszenia (eskalacja, okno zliczania, czas wyciszenia) oraz okno **Sprawdź wiadomość** do testowania dowolnego tekstu na żywo bez wysyłania go na czat.
   - **Logi:** filtrowanie po kanale, kategorii, akcji i błędnych decyzjach, paginacja, permalinki zdarzeń oraz przycisk **Oznacz jako błędną decyzję** (wyłącza pomyłkę z eskalacji i rankingu).
+  - **Zgłoś błąd (przycisk w panelu bocznym):** okno modalne otwierane na bieżącej stronie z formularzem zgłoszenia i opcjonalnym zrzutem ekranu (`PNG`/`JPG`/`WEBP`, do 5 MB, weryfikacja rozmiaru, rozszerzenia, realnego MIME przez `finfo` i wymiarów obrazu, losowa nazwa pliku poza `public/` oraz zapis wyłącznie względnej ścieżki w bazie).
 - **Strony publiczne:** strona główna, `/help` (poradnik PL/EN), `/status` (żywy stan bazy, SMTP, botów i modeli), `/privacy` i `/terms`.
 
 ## Architektura
@@ -168,7 +169,7 @@ docker compose exec -T php php bin/doctor.php --offline
 ```shell
 docker compose exec -T php php bin/migrate.php
 ```
-Nowe migracje dodaje się jako kolejne pliki `database/migrations/0011_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji.
+Nowe migracje dodaje się jako kolejne pliki `database/migrations/0012_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji.
 
 ### Sprawdzenie jednej wiadomości i pomiar modeli
 ```shell

@@ -44,4 +44,18 @@
             <?php endforeach; ?>
         </ul>
     </nav>
+    <?php if ($managedServer !== null): ?>
+        <div class="sidebar-footer">
+            <button
+                type="button"
+                class="sidebar-bug--trigger"
+                data-bug-open
+                aria-haspopup="dialog"
+                aria-controls="bug-report-dialog"
+            >
+                <i class="fa-solid fa-bug sidebar-nav--icon" aria-hidden="true"></i>
+                <?= $t('nav.bugs') ?>
+            </button>
+        </div>
+    <?php endif; ?>
 </aside>

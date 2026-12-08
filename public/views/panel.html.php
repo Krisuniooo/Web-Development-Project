@@ -9,4 +9,7 @@
         <?php include __DIR__ . '/panel/' . $sectionView . '.html.php'; ?>
     </main>
     <?php include __DIR__ . '/components/footer.html.php'; ?>
+    <?php if ($managedServer !== null): ?>
+        <?php include __DIR__ . '/components/bug-report-dialog.html.php'; ?>
+    <?php endif; ?>
 </div>
