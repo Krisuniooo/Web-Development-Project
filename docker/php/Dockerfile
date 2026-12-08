@@ -13,3 +13,6 @@ RUN apk add --no-cache postgresql-libs \
 COPY docker/php/app.ini /usr/local/etc/php/conf.d/app.ini
 
 COPY . .
+
+# uploaded bug-report screenshots live outside public/ so Nginx can never execute or serve them directly
+RUN mkdir -p /app/storage/uploads && chown www-data:www-data /app/storage/uploads && chmod 750 /app/storage/uploads

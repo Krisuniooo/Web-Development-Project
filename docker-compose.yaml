@@ -79,6 +79,7 @@ services:
       start_period: 5s
     volumes:
       - .:/app
+      - uploads-data:/app/storage/uploads
     networks:
       - pg-network
 
@@ -212,3 +213,5 @@ volumes:
   pg-data:
   # model files from Hugging Face, downloaded once
   basal-models:
+  # uploaded bug-report screenshots stored outside public/
+  uploads-data:
