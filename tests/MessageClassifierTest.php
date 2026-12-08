@@ -88,14 +88,17 @@ final class MessageClassifierTest extends TestCase
         );
     }
 
-    public function testQuestionsCanBeFilteredToActiveCategories(): void
+    public function testQuestionsCanBeFilteredToActiveCategoriesAndSupportScam(): void
     {
         $mini = new MessageClassifier('basal-mini');
-        $subset = $mini->questions('en', ['profanity', 'racism']);
-        $this->assertSame(['racism', 'profanity'], array_keys($subset));
+        $subset = $mini->questions('en', ['scam', 'racism']);
+        $this->assertSame(['racism', 'scam'], array_keys($subset));
 
-        $plSubset = $mini->questions('pl', ['harassment']);
-        $this->assertSame(['harassment'], array_keys($plSubset));
+        $plSubset = $mini->questions('pl', ['scam']);
+        $this->assertSame(['scam'], array_keys($plSubset));
+
+        $pico = new MessageClassifier('basal-pico');
+        $this->assertSame(['racism', 'harassment', 'profanity', 'scam'], array_keys($pico->questions('en')));
 
         $this->assertThrows(RuntimeException::class, fn() => $mini->questions('en', []));
         $this->assertThrows(RuntimeException::class, fn() => $mini->questions('en', ['nonexistent']));

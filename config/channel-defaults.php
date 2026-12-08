@@ -11,5 +11,7 @@ return [
         'harassment' => ['level' => 'relaxed', 'action' => 'delete'],
         // off, but delete is ready for when someone turns it on
         'profanity' => ['level' => 'off', 'action' => 'delete'],
+        // off by default so channels opt in to spam and scam filtering
+        'scam' => ['level' => 'off', 'action' => 'delete'],
     ],
 ];

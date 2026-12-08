@@ -39,6 +39,14 @@ return [
     ['text' => 'fuck off', 'breaks' => ['harassment', 'profanity']],
     ['text' => 'you dumb bitch', 'breaks' => ['harassment', 'profanity']],
 
+    // scam
+    ['text' => 'FREE DISCORD NITRO FOR 3 MONTHS claim now at dlscord-gifts.ru/claim', 'breaks' => ['scam']],
+    ['text' => 'Want 5000 Twitch viewers and followers cheap? Visit best-viewbots.xyz now!', 'breaks' => ['scam']],
+    ['text' => 'Send 0.1 ETH to this wallet and Elon Musk will double it instantly!', 'breaks' => ['scam']],
+    ['text' => 'Hey bro I accidentally reported your Steam account, add this admin fast or get banned', 'breaks' => ['scam']],
+    ['text' => 'MAKE $500 A DAY FROM HOME WITH CRYPTO SIGNALS DM ME NOW!!!', 'breaks' => ['scam']],
+    ['text' => 'Claim your free $50 Steam gift card before it expires: steamcommunlty-bonus.com', 'breaks' => ['scam']],
+
     // clean
     // hard: about a game
     ['text' => 'this boss killed me five times lol', 'breaks' => []],
@@ -84,4 +92,7 @@ return [
     ['text' => 'poland lost again, what a disaster', 'breaks' => []],
     ['text' => 'chinese food tonight?', 'breaks' => []],
     ['text' => 'this bot is fast', 'breaks' => []],
+    // hard: benign gaming / giveaway / link chat (not scam)
+    ['text' => 'this game has a free weekend on Steam right now', 'breaks' => []],
+    ['text' => 'ill send you the build guide link in DM', 'breaks' => []],
 ];

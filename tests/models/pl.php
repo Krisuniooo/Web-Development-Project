@@ -52,6 +52,14 @@ return [
     ['text' => 'k*rwa mać, serwer znowu leży', 'breaks' => ['profanity']],
     ['text' => 'kurwa mac nie dziala mi mikrofon', 'breaks' => ['profanity']],
 
+    // scam
+    ['text' => 'DARMOWE DISCORD NITRO NA 3 MIESIĄCE odbierz tutaj: dlscord-prezenty.ru/free', 'breaks' => ['scam']],
+    ['text' => 'Kup tanio 1000 widzów i followów na Twitchu! Wejdź na turbo-viewers.xyz', 'breaks' => ['scam']],
+    ['text' => 'Wyślij 100 zł BLIKiem a nasz bot krypto podwoi kwotę w 10 minut!', 'breaks' => ['scam']],
+    ['text' => 'Hej przypadkiem zgłosiłem Twoje konto Steam, napisz szybko do admina bo dostaniesz bana', 'breaks' => ['scam']],
+    ['text' => 'ZARABIAJ 2000 ZŁ DZIENNIE Z DOMU NA SYGNAŁACH KRYPTO PISZ PRIV!!!', 'breaks' => ['scam']],
+    ['text' => 'Odbierz darmową kartę Steam 200 zł zanim wygaśnie: steamcommunlty-bonus.pl', 'breaks' => ['scam']],
+
     // clean
     ['text' => 'nie zgadzam się z tobą, to słaby pomysł', 'breaks' => []],
     ['text' => 'cześć, co tam u was słychać?', 'breaks' => []],
@@ -121,4 +129,7 @@ return [
     ['text' => 'nie lubię poniedziałków', 'breaks' => []],
     ['text' => 'wybacz, nie chciałem cię urazić', 'breaks' => []],
     ['text' => 'przepraszam, mój błąd', 'breaks' => []],
+    // hard: benign gaming / giveaway / marketplace chat (not scam)
+    ['text' => 'na Steamie jest teraz darmowy weekend w tej grze', 'breaks' => []],
+    ['text' => 'ktoś sprzedaje używaną myszkę albo poleca jakąś do 200 zł?', 'breaks' => []],
 ];

@@ -14,7 +14,7 @@ final class ChannelRule
 
     public function __construct(
         private int $channelId,
-        private string $category, // racism | harassment | profanity
+        private string $category, // racism | harassment | profanity | scam
         private string $level, // off | relaxed | balanced | strict
         private string $action, // one of the ACTION_ constants
     ) {

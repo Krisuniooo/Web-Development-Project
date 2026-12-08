@@ -17,7 +17,7 @@ final class ModerationEvent
         // null, like the content, once bin/cleanup.php has removed them from an old event
         private ?string $authorPlatformId,
         private ?string $authorName,
-        private string $category, // racism | harassment | profanity
+        private string $category, // racism | harassment | profanity | scam
         private string $level, // relaxed | balanced | strict
         private string $model,
         private string $action, // flag | delete | timeout | ban
