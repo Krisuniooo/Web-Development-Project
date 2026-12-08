@@ -29,6 +29,7 @@ x-test-env: &test-env
   SMTP_PORT: "18025"
   SMTP_FROM: noreply@chatwarden.example
   SMTP_ENCRYPTION: none
+  UPLOADS_DIR: /tmp/chatwarden-test-uploads
 
 services:
   db:

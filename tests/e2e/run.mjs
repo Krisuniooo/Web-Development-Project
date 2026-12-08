@@ -621,6 +621,80 @@ try {
             await ctx.close();
         }
     });
+
+    await test("Report a bug modal opens on the same page, validates screenshot upload, returns to the page, and fits 320 px", async () => {
+        const ctx = await browser.newContext({ viewport: DESKTOP, locale: "en-US" });
+        const p = await ctx.newPage();
+
+        try {
+            await p.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });
+            await Promise.all([p.waitForURL("**/app/servers"), p.click('a[href="/auth/discord"]')]);
+            await Promise.all([p.waitForURL("**/app"), p.click(".servers-card--manage")]);
+            await p.goto(`${BASE_URL}/app/logs`, { waitUntil: "domcontentloaded" });
+
+            // Open modal directly from the sidebar button without leaving /app/logs
+            await p.click("[data-bug-open]");
+            await p.waitForSelector("#bug-report-dialog[open]");
+            assert.equal(new URL(p.url()).pathname, "/app/logs");
+
+            // 1. Disguised PHP script with .png extension is rejected server-side by finfo/getimagesize
+            await p.fill("#bug-title", "Disguised upload test");
+            await p.fill("#bug-description", "Trying to upload a PHP payload renamed to PNG.");
+            await p.setInputFiles("#bug-screenshot", {
+                name: "evil.png",
+                mimeType: "image/png",
+                buffer: Buffer.from("<?php echo 'hacked'; ?>", "utf8"),
+            });
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click("[data-bug-submit]"),
+            ]);
+            assert.equal(new URL(p.url()).pathname, "/app/logs");
+            assert.ok(
+                (await p.locator(".panel-notice.is-error").first().textContent()).includes("Only real PNG"),
+                "expected disguised PHP file to be rejected server-side",
+            );
+
+            // 2. Valid PNG screenshot uploads cleanly and returns to the same page
+            const tinyPng = Buffer.from(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+                "base64",
+            );
+            await p.click("[data-bug-open]");
+            await p.waitForSelector("#bug-report-dialog[open]");
+            await p.fill("#bug-title", "Bot missed edited spam");
+            await p.fill("#bug-description", "Steps to reproduce: edit a message on #general into a phishing link.");
+            await p.setInputFiles("#bug-screenshot", {
+                name: "evidence.png",
+                mimeType: "image/png",
+                buffer: tinyPng,
+            });
+            assert.ok((await p.locator("[data-file-name]").textContent()).includes("evidence.png"));
+
+            // 0 px horizontal overflow at 320 px with open modal + selected file chip
+            await assertNoOverflow(p, null, "panel EN /app/logs (bug modal open)");
+            const dialogOverflow = await p.evaluate(() => {
+                const d = document.getElementById("bug-report-dialog");
+                return d ? d.scrollWidth - d.clientWidth : 0;
+            });
+            assert.ok(dialogOverflow <= 1, `bug modal horizontal overflow at 320px: ${dialogOverflow}px`);
+            await p.setViewportSize(DESKTOP);
+
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click("[data-bug-submit]"),
+            ]);
+            assert.equal(new URL(p.url()).pathname, "/app/logs");
+            assert.ok((await p.locator(".panel-notice").first().textContent()).includes("submitted"));
+
+            // 3. Direct visit to /app/bugs redirects to /app and auto-opens the modal
+            await p.goto(`${BASE_URL}/app/bugs`, { waitUntil: "domcontentloaded" });
+            assert.equal(new URL(p.url()).pathname, "/app");
+            await p.waitForSelector("#bug-report-dialog[open]");
+        } finally {
+            await ctx.close();
+        }
+    });
 } finally {
     await setFakeState({ discordMode: "ok", twitchMode: "ok", twitchAddModStatus: 204 }).catch(() => {});
     await browser.close();
