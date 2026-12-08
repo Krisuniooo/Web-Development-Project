@@ -1,12 +1,14 @@
 import http from "node:http";
+import net from "node:net";
 import { URL } from "node:url";
 
-// Zero-dependency fake Discord + Twitch OAuth/REST + basal-serve server for isolated E2E tests.
-// Listens on PORT (default 18081) and responds deterministically without touching the internet.
-// Supports runtime fault injection via POST /__control for testing missing permissions,
-// revoked tokens (401), and unreachable platform APIs (503).
+// Zero-dependency fake Discord + Twitch OAuth/REST + basal-serve + SMTP server for isolated E2E tests.
+// HTTP listens on PORT (default 18081) and SMTP listens on SMTP_PORT (default 18025) without touching the internet.
+// Supports runtime fault injection via POST /__control and received-email inspection via GET /__emails.
 
 const PORT = Number(process.env.PORT || 18081);
+const SMTP_PORT = Number(process.env.SMTP_PORT || 18025);
+const sentEmails = [];
 
 // Discord fixtures
 const BOT_ID = "100000000000000001";
@@ -133,8 +135,15 @@ const server = http.createServer(async (req, res) => {
         if (typeof patch.twitchAddModStatus === "number") {
             state.twitchAddModStatus = patch.twitchAddModStatus;
         }
+        if (patch.clearEmails === true) {
+            sentEmails.length = 0;
+        }
 
         return sendJson(res, 200, state);
+    }
+
+    if (method === "GET" && path === "/__emails") {
+        return sendJson(res, 200, { emails: sentEmails });
     }
 
     // --- Fake Discord OAuth2 & REST API v10 ---
@@ -331,4 +340,61 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, "0.0.0.0", () => {
     console.log(`Fake E2E API server listening on http://0.0.0.0:${PORT}`);
+});
+
+// Minimal fake SMTP sink (same role as Mailpit, zero extra container for CI)
+const smtpServer = net.createServer((socket) => {
+    let buffer = "";
+    let inData = false;
+    let current = { mailFrom: "", rcptTo: "", raw: "" };
+
+    socket.on("error", () => {});
+    socket.write("220 fake-smtp.local ESMTP ready\r\n");
+
+    socket.on("data", (chunk) => {
+        buffer += chunk.toString("utf8");
+
+        while (true) {
+            if (inData) {
+                const endIdx = buffer.indexOf("\r\n.\r\n");
+                if (endIdx === -1) break;
+                current.raw = buffer.slice(0, endIdx).replace(/^\.\./gm, ".");
+                buffer = buffer.slice(endIdx + 5);
+                inData = false;
+                sentEmails.push({ ...current });
+                current = { mailFrom: "", rcptTo: "", raw: "" };
+                socket.write("250 2.0.0 OK queued\r\n");
+                continue;
+            }
+
+            const lineEnd = buffer.indexOf("\r\n");
+            if (lineEnd === -1) break;
+            const line = buffer.slice(0, lineEnd);
+            buffer = buffer.slice(lineEnd + 2);
+            const upper = line.toUpperCase();
+
+            if (upper.startsWith("EHLO") || upper.startsWith("HELO")) {
+                socket.write("250-fake-smtp.local\r\n250 8BITMIME\r\n");
+            } else if (upper.startsWith("MAIL FROM:")) {
+                current.mailFrom = line.slice(10).trim().replace(/^<|>$/g, "");
+                socket.write("250 2.1.0 OK\r\n");
+            } else if (upper.startsWith("RCPT TO:")) {
+                current.rcptTo = line.slice(8).trim().replace(/^<|>$/g, "");
+                socket.write("250 2.1.5 OK\r\n");
+            } else if (upper === "DATA") {
+                inData = true;
+                socket.write("354 Start mail input\r\n");
+            } else if (upper === "QUIT") {
+                socket.write("221 2.0.0 Bye\r\n");
+                socket.end();
+                break;
+            } else {
+                socket.write("250 OK\r\n");
+            }
+        }
+    });
+});
+
+smtpServer.listen(SMTP_PORT, "0.0.0.0", () => {
+    console.log(`Fake E2E SMTP server listening on tcp://0.0.0.0:${SMTP_PORT}`);
 });

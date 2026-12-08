@@ -25,6 +25,10 @@ x-test-env: &test-env
   TWITCH_API_URL: http://fake-apis:18081/twitch/helix
   BASAL_MINI_URL: http://fake-apis:18081/basal/mini
   BASAL_PICO_URL: http://fake-apis:18081/basal/pico
+  SMTP_HOST: fake-apis
+  SMTP_PORT: "18025"
+  SMTP_FROM: noreply@chatwarden.example
+  SMTP_ENCRYPTION: none
 
 services:
   db:
@@ -48,6 +52,7 @@ services:
     command: ["node", "/app/tests/e2e/fake-server.mjs"]
     environment:
       PORT: "18081"
+      SMTP_PORT: "18025"
     ports:
       - "127.0.0.1:18081:18081"
     volumes:

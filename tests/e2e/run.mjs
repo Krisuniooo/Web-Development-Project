@@ -506,6 +506,104 @@ try {
             await ctx.close();
         }
     });
+
+    await test("Overview weekly email summary popup saves settings, delivers MIME email over SMTP, rate-limits, and fits 320 px", async () => {
+        const ctx = await browser.newContext({ viewport: DESKTOP, locale: "en-US" });
+        const p = await ctx.newPage();
+
+        try {
+            await setFakeState({ discordMode: "ok", clearEmails: true });
+
+            await p.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });
+            await Promise.all([p.waitForURL("**/app/servers"), p.click('a[href="/auth/discord"]')]);
+            await Promise.all([p.waitForURL("**/app"), p.click(".servers-card--manage")]);
+
+            // Open the top-right Weekly report popup and save email + Polish language
+            await p.click(".overview-report--trigger");
+            await p.waitForSelector("#weekly-report-dialog[open]");
+            await p.fill("#report-email", "mod@example.com");
+            await p.selectOption("#report-language", "pl");
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click('form[action="/app/report/settings"] button[type="submit"]'),
+            ]);
+
+            assert.ok((await p.locator(".panel-notice").first().textContent()).includes("saved"));
+            assert.equal(await p.locator(".overview-report--trigger.is-active").count(), 1);
+
+            // Verify 0 px horizontal overflow at 320 px on Overview (closed + open popup, EN & PL)
+            await assertNoOverflow(p, null, "Overview with report button EN @320px");
+            await p.click(".overview-report--trigger");
+            await p.waitForSelector("#weekly-report-dialog[open]");
+            assert.equal(await p.locator("#report-email").inputValue(), "mod@example.com");
+            assert.equal(await p.locator('form[action="/app/report/send"] button[type="submit"]').count(), 1);
+            await assertNoOverflow(p, null, "Overview report popup open EN @320px");
+            await p.click(".overview-report--close");
+
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click('.available-language[value="pl"]'),
+            ]);
+            await assertNoOverflow(p, null, "Overview with report button PL @320px");
+            await p.click(".overview-report--trigger");
+            await p.waitForSelector("#weekly-report-dialog[open]");
+            await assertNoOverflow(p, null, "Overview report popup open PL @320px");
+            await p.click(".overview-report--close");
+
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click('.available-language[value="en"]'),
+            ]);
+            await p.setViewportSize(DESKTOP);
+
+            // Open popup and trigger immediate test summary email -> inspect SMTP payload
+            await p.click(".overview-report--trigger");
+            await p.waitForSelector("#weekly-report-dialog[open]");
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click('form[action="/app/report/send"] button[type="submit"]'),
+            ]);
+            assert.ok((await p.locator(".panel-notice").first().textContent()).includes("sent"));
+
+            const mailRes = await fetch(`${FAKE_API_URL}/__emails`);
+            const { emails } = await mailRes.json();
+            assert.equal(emails.length, 1, "expected 1 SMTP email captured");
+            assert.equal(emails[0].mailFrom, "noreply@chatwarden.example");
+            assert.equal(emails[0].rcptTo, "mod@example.com");
+            assert.ok(emails[0].raw.includes("Content-Type: multipart/alternative"));
+            assert.ok(emails[0].raw.includes("Subject: =?UTF-8?B?"));
+
+            // Decode the base64 text/plain body and verify real Polish server stats are inside
+            const textMatch = emails[0].raw.match(/Content-Type: text\/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+)\r\n--/);
+            assert.ok(textMatch, "expected base64 text/plain MIME part");
+            const decodedText = Buffer.from(textMatch[1].replace(/\r\n/g, ""), "base64").toString("utf8");
+            assert.ok(decodedText.includes("Test Guild"), `expected Test Guild in body: ${decodedText}`);
+            assert.ok(decodedText.includes("Sprawdzone wiadomości: 3"), `expected 3 checked messages in body: ${decodedText}`);
+
+            // Immediate second send is blocked by the 60 s per-session cooldown
+            await p.click(".overview-report--trigger");
+            await p.waitForSelector("#weekly-report-dialog[open]");
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click('form[action="/app/report/send"] button[type="submit"]'),
+            ]);
+            assert.ok((await p.locator(".panel-notice.is-error").first().textContent()).includes("Wait a minute"));
+
+            // Clear email in popup to disable weekly summaries
+            await p.click(".overview-report--trigger");
+            await p.waitForSelector("#weekly-report-dialog[open]");
+            await p.fill("#report-email", "");
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click('form[action="/app/report/settings"] button[type="submit"]'),
+            ]);
+            assert.ok((await p.locator(".panel-notice").first().textContent()).includes("turned off"));
+            assert.equal(await p.locator(".overview-report--trigger.is-active").count(), 0);
+        } finally {
+            await setFakeState({ discordMode: "ok", clearEmails: true });
+            await ctx.close();
+        }
+    });
 } finally {
     await setFakeState({ discordMode: "ok", twitchMode: "ok", twitchAddModStatus: 204 }).catch(() => {});
     await browser.close();
