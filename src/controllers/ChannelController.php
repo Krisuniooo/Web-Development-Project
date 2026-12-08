@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Lang;
+use App\Mail\SmtpClient;
+use App\Mail\WeeklyReport;
 use App\Model\Channel;
 use App\Model\ChannelRule;
 use App\Discord\DiscordClient;
@@ -21,6 +24,10 @@ final class ChannelController extends AbstractPanelController
 {
     // back to the card of the exemptions, which is below the channels, so the page does not jump to its top
     private const EXEMPTIONS_URL = '/app/channels#exemptions';
+    private const REPORT_URL = '/app';
+    private const REPORT_OPEN_URL = '/app?report=1';
+    // minimum seconds between manual "Send test summary now" triggers per session
+    private const REPORT_COOLDOWN_SECONDS = 60;
 
     public function setLanguage(): void
     {
@@ -380,6 +387,83 @@ final class ChannelController extends AbstractPanelController
             : ['text' => 'logs.feedback.error', 'isError' => true];
 
         $this->redirect(self::safeLogsBack($_POST['back'] ?? null));
+    }
+
+    /** Saves or clears the weekly moderation summary email settings for the managed server. */
+    public function saveReportSettings(): void
+    {
+        [$user, $managedServer] = $this->requireForm();
+
+        $rawEmail = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
+        $email = $rawEmail === '' ? null : $rawEmail;
+        $language = is_string($_POST['language'] ?? null) && in_array($_POST['language'], Lang::SUPPORTED, true)
+            ? $_POST['language']
+            : $this->lang()->code();
+
+        if ($email !== null && !SmtpClient::isValidEmail($email)) {
+            $_SESSION['notice'] = ['text' => 'report.invalid_email', 'isError' => true];
+            $this->redirect(self::REPORT_OPEN_URL);
+        }
+
+        $isSaved = false;
+
+        try {
+            $isSaved = (new ServerRepository($this->database()))->saveReportSettings(
+                $user['platform'],
+                $managedServer['id'],
+                $email,
+                $language,
+            );
+        } catch (RuntimeException $exception) {
+            error_log('Panel could not save weekly report settings: ' . strtok($exception->getMessage(), "\n"));
+        }
+
+        $_SESSION['notice'] = $isSaved
+            ? ['text' => $email === null ? 'report.disabled' : 'report.saved', 'isError' => false]
+            : ['text' => 'report.save_error', 'isError' => true];
+
+        $this->redirect(self::REPORT_URL);
+    }
+
+    /** Sends an immediate 7-day test summary email to the server's saved address (rate-limited per session). */
+    public function sendReportNow(): void
+    {
+        [$user, $managedServer] = $this->requireForm();
+
+        if (!SmtpClient::isConfigured()) {
+            $_SESSION['notice'] = ['text' => 'report.not_configured', 'isError' => true];
+            $this->redirect(self::REPORT_URL);
+        }
+
+        $lastSent = $_SESSION['lastManualReportAt'] ?? null;
+
+        if (is_int($lastSent) && $lastSent > time() - self::REPORT_COOLDOWN_SECONDS) {
+            $_SESSION['notice'] = ['text' => 'report.send_rate_limited', 'isError' => true];
+            $this->redirect(self::REPORT_URL);
+        }
+
+        try {
+            $pdo = $this->database();
+            $servers = new ServerRepository($pdo);
+            $settings = $servers->findReportSettings($user['platform'], $managedServer['id']);
+
+            if ($settings === null || $settings['email'] === null) {
+                $_SESSION['notice'] = ['text' => 'report.send_no_email', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
+            $stats = WeeklyReport::collect($pdo, $user['platform'], $managedServer['id'], $managedServer['name']);
+            $email = WeeklyReport::render($stats, $settings['language'], (string) getenv('APP_URL'));
+            SmtpClient::fromEnvironment()->send($settings['email'], $email['subject'], $email['text'], $email['html']);
+            $servers->markReportSent($user['platform'], $managedServer['id']);
+            $_SESSION['lastManualReportAt'] = time();
+            $_SESSION['notice'] = ['text' => 'report.sent', 'isError' => false];
+        } catch (RuntimeException $exception) {
+            error_log('Panel could not send weekly report email: ' . strtok($exception->getMessage(), "\n"));
+            $_SESSION['notice'] = ['text' => 'report.send_error', 'isError' => true];
+        }
+
+        $this->redirect(self::REPORT_URL);
     }
 
     /** Only returns back to the logs list or an event page on this site; any other value falls back to /app/logs. */

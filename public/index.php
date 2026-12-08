@@ -29,6 +29,8 @@ $routing->get('/auth/twitch/bot', AuthController::class, 'twitchBot');
 $routing->get('/auth/twitch/bot/result', AuthController::class, 'twitchBotResult');
 $routing->post('/logout', AuthController::class, 'logout');
 $routing->get('/app', PanelController::class, 'overview');
+$routing->post('/app/report/settings', ChannelController::class, 'saveReportSettings');
+$routing->post('/app/report/send', ChannelController::class, 'sendReportNow');
 $routing->get('/app/servers', PanelController::class, 'servers');
 $routing->post('/app/manage', PanelController::class, 'manage');
 $routing->get('/app/servers/connect', PanelController::class, 'connect');

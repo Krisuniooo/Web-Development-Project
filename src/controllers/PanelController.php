@@ -9,6 +9,7 @@ use App\Discord\DiscordBotClient;
 use App\Discord\DiscordChannels;
 use App\Discord\DiscordClient;
 use App\Discord\DiscordPermissions;
+use App\Mail\SmtpClient;
 use App\Model\Channel;
 use App\Model\ChannelRule;
 use App\Model\ModerationEvent;
@@ -237,6 +238,7 @@ final class PanelController extends AbstractPanelController
         // read before overviewData(), which closes the database and session before waiting on model health checks
         $botName = $this->botName($user['platform']);
         $botIsModerator = $this->botIsModerator($user['platform'], $managedServer['id']);
+        $reportSettings = $this->reportSettings($user['platform'], $managedServer['id']);
         $overview = $this->overviewData($user['platform'], $managedServer['id']);
 
         $this->renderSection('overview', $user, $managedServer, [
@@ -244,6 +246,8 @@ final class PanelController extends AbstractPanelController
             // a bot that must be made a moderator, as on Twitch, and is not one here, checks nothing on this server
             'botName' => $botName,
             'botIsModerator' => $botIsModerator,
+            'reportSettings' => $reportSettings,
+            'smtpConfigured' => SmtpClient::isConfigured(),
         ]);
     }
 
@@ -675,6 +679,22 @@ final class PanelController extends AbstractPanelController
             return (new BotAccountRepository($this->database()))->findName($platform);
         } catch (RuntimeException $exception) {
             error_log('Panel could not read the name of the bot account: ' . $exception->getMessage());
+
+            return null;
+        }
+    }
+
+    /**
+     * Weekly email summary settings for the chosen server, or null when the database does not answer.
+     *
+     * @return array{email: ?string, language: string, sentAt: ?string}|null
+     */
+    private function reportSettings(string $platform, string $serverId): ?array
+    {
+        try {
+            return (new ServerRepository($this->database()))->findReportSettings($platform, $serverId);
+        } catch (RuntimeException $exception) {
+            error_log('Panel could not read weekly report settings: ' . $exception->getMessage());
 
             return null;
         }

@@ -1,5 +1,6 @@
 <?php
 $stylesheets[] = '/css/panel/overview.css';
+$scripts[] = '/js/panel/overview.js';
 
 // each line: its icon, its name with what it is under it, its state (ok, down or unknown),
 // the short text for that state, and for a state that is not ok what it means for the chat, as safe HTML
@@ -42,7 +43,26 @@ foreach ($overview['models'] as $model) {
 $stats = $overview['stats'];
 ?>
 
-<p class="panel-content--description"><?= $t('overview.lead') ?></p>
+<div class="overview-intro">
+    <p class="panel-content--description"><?= $t('overview.lead') ?></p>
+    <?php if ($reportSettings !== null): ?>
+        <button
+            type="button"
+            class="overview-report--trigger<?= $reportSettings['email'] !== null ? ' is-active' : '' ?>"
+            data-report-open
+            aria-haspopup="dialog"
+            aria-controls="weekly-report-dialog"
+            title="<?= $t('report.title') ?>"
+        >
+            <i class="fa-regular fa-envelope" aria-hidden="true"></i>
+            <span><?= $t('report.button') ?></span>
+            <?php if ($reportSettings['email'] !== null): ?>
+                <span class="overview-report--dot" aria-hidden="true"></span>
+            <?php endif; ?>
+        </button>
+    <?php endif; ?>
+</div>
+<?php include __DIR__ . '/../components/panel-notice.html.php'; ?>
 
 <div class="overview-top">
     <?php // no visible title: the dots say enough, and a screen reader still hears what the group is ?>
@@ -345,4 +365,69 @@ $stats = $overview['stats'];
             <?php endif; ?>
         </section>
     </div>
+<?php endif; ?>
+
+<?php if ($reportSettings !== null): ?>
+    <dialog id="weekly-report-dialog" class="overview-report--dialog" aria-labelledby="overview-report-title">
+        <div class="overview-report--modal">
+            <div class="overview-report--head">
+                <div class="overview-report--heading">
+                    <span class="overview-number--icon" aria-hidden="true"><i class="fa-regular fa-envelope"></i></span>
+                    <div>
+                        <h2 id="overview-report-title" class="overview-card--title"><?= $t('report.title') ?></h2>
+                        <?php if ($reportSettings['sentAt'] !== null): ?>
+                            <p class="overview-report--sent"><?= sprintf($t('report.last_sent'), $e($reportSettings['sentAt'])) ?></p>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <button type="button" class="overview-report--close" data-report-close aria-label="<?= $t('report.close') ?>" title="<?= $t('report.close') ?>">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </div>
+            <p class="overview-report--lead"><?= $t('report.lead') ?></p>
+            <?php if (!$smtpConfigured): ?>
+                <p class="overview-report--warn" role="status">
+                    <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                    <?= $t('report.not_configured') ?>
+                </p>
+            <?php endif; ?>
+            <form method="post" action="/app/report/settings" class="overview-report--form">
+                <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
+                <div class="overview-report--field">
+                    <label for="report-email" class="overview-report--label"><?= $t('report.email') ?></label>
+                    <input
+                        id="report-email"
+                        type="email"
+                        name="email"
+                        value="<?= $e($reportSettings['email'] ?? '') ?>"
+                        placeholder="<?= $t('report.placeholder') ?>"
+                        maxlength="254"
+                        autocomplete="email"
+                        class="overview-report--input"
+                    />
+                </div>
+                <div class="overview-report--field">
+                    <label for="report-language" class="overview-report--label"><?= $t('report.language') ?></label>
+                    <select id="report-language" name="language" class="overview-report--select">
+                        <?php foreach (\App\Lang::SUPPORTED as $code): ?>
+                            <option value="<?= $e($code) ?>"<?= $code === $reportSettings['language'] ? ' selected' : '' ?>><?= $t('language.' . $code) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="overview-report--actions">
+                    <button type="button" class="panel-button is-quiet" data-report-close><?= $t('report.close') ?></button>
+                    <button type="submit" class="panel-button is-primary"><?= $t('report.save') ?></button>
+                </div>
+            </form>
+            <?php if ($reportSettings['email'] !== null && $smtpConfigured): ?>
+                <form method="post" action="/app/report/send" class="overview-report--test">
+                    <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
+                    <button type="submit" class="panel-button is-tonal">
+                        <i class="fa-regular fa-paper-plane" aria-hidden="true"></i>
+                        <?= $t('report.send_now') ?>
+                    </button>
+                </form>
+            <?php endif; ?>
+        </div>
+    </dialog>
 <?php endif; ?>
