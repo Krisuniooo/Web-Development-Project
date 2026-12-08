@@ -217,9 +217,12 @@ $stats = $overview['stats'];
         $mostBroken = max($categories === [] ? [0] : $categories);
         $categoryKeys = array_keys($categories);
         $axisCount = count($categoryKeys);
-        $cx = 170.0;
-        $cy = 142.0;
-        $radius = 82.0;
+        $isDiamond = $axisCount === 4;
+        $viewW = $isDiamond ? 380 : 340;
+        $viewH = $isDiamond ? 256 : 252;
+        $cx = $isDiamond ? 190.0 : 170.0;
+        $cy = $isDiamond ? 128.0 : 142.0;
+        $radius = $isDiamond ? 74.0 : 82.0;
         $ringScales = [1 / 3, 2 / 3, 1.0];
         $radarPoint = static function (int $index, float $scale) use ($axisCount, $cx, $cy, $radius): array {
             $angle = -M_PI / 2 + ($index * 2 * M_PI / max(1, $axisCount));
@@ -241,7 +244,18 @@ $stats = $overview['stats'];
             $ratio = $mostBroken === 0 ? 0.0 : ($count === 0 ? 0.07 : 0.1 + 0.9 * ($count / $mostBroken));
             $dataPoints[] = $radarPoint($index, $ratio);
         }
-        $triangleLabels = [[170.0, 24.0], [260.0, 212.0], [80.0, 212.0]];
+        $triangleLabels = [
+            [170.0, 24.0, 'middle'],
+            [260.0, 212.0, 'middle'],
+            [80.0, 212.0, 'middle'],
+        ];
+        // tuned for 4 axes (diamond) so side labels ("Spam i oszustwa", "Nękanie") sit cleanly without clipping
+        $diamondLabels = [
+            [190.0, 24.0, 'middle'],
+            [276.0, 124.0, 'start'],
+            [190.0, 224.0, 'middle'],
+            [104.0, 124.0, 'end'],
+        ];
         ?>
         <section class="overview-section" aria-labelledby="overview-rules-title">
             <div class="overview-head">
@@ -252,7 +266,7 @@ $stats = $overview['stats'];
             </div>
             <div class="overview-card overview-rules<?= $mostBroken === 0 ? ' is-empty' : '' ?>">
                 <?php if ($axisCount >= 3): ?>
-                    <svg class="overview-radar--svg" viewBox="0 0 340 252" aria-hidden="true">
+                    <svg class="overview-radar--svg" viewBox="0 0 <?= $viewW ?> <?= $viewH ?>" aria-hidden="true">
                         <?php foreach ($ringScales as $ringIndex => $scale): ?>
                             <?php $ring = array_map(static fn(int $i): array => $radarPoint($i, $scale), range(0, $axisCount - 1)); ?>
                             <polygon
@@ -289,12 +303,16 @@ $stats = $overview['stats'];
                             <?php
                             $count = (int) $categories[$category];
                             $isTop = $mostBroken > 0 && $count === $mostBroken;
-                            [$lx, $ly] = $axisCount === 3 ? $triangleLabels[$index] : $radarPoint($index, 1.28);
+                            [$lx, $ly, $anchor] = match ($axisCount) {
+                                3 => $triangleLabels[$index],
+                                4 => $diamondLabels[$index],
+                                default => [...$radarPoint($index, 1.28), 'middle'],
+                            };
                             $subtext = $totalBroken > 0 ? $count . ' · ' . round($count / $totalBroken * 100) . '%' : '0';
                             ?>
                             <g class="overview-radar--axis<?= $isTop ? ' is-top' : '' ?>">
-                                <text class="overview-radar--label" x="<?= $lx ?>" y="<?= $ly ?>" text-anchor="middle"><?= $t('category.' . $category) ?></text>
-                                <text class="overview-radar--value" x="<?= $lx ?>" y="<?= $ly + 16 ?>" text-anchor="middle"><?= $subtext ?></text>
+                                <text class="overview-radar--label" x="<?= $lx ?>" y="<?= $ly ?>" text-anchor="<?= $anchor ?>"><?= $t('category.' . $category) ?></text>
+                                <text class="overview-radar--value" x="<?= $lx ?>" y="<?= $ly + 16 ?>" text-anchor="<?= $anchor ?>"><?= $subtext ?></text>
                             </g>
                         <?php endforeach; ?>
                     </svg>

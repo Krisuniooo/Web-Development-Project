@@ -6,12 +6,12 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
 
 ## Najważniejsze funkcje
 
-- **Moderacja na Discordzie i Twitchu:** trzy kategorie (`rasizm`, `nękanie`, `wulgaryzmy`), cztery poziomy czułości (`wył.`, `luźno`, `średnio`, `surowo`) oraz trzy akcje (`oznacz`, `usuń`, `wycisz` na 1 min – 24 godz.).
+- **Moderacja na Discordzie i Twitchu:** cztery kategorie (`rasizm`, `nękanie`, `przekleństwa`, `spam i oszustwa`), cztery poziomy czułości (`wył.`, `luźno`, `średnio`, `surowo`) oraz trzy akcje (`oznacz`, `usuń`, `wycisz` na 1 min – 24 godz.). Wyłączone kategorie są pomijane przed zapytaniem do modelu, więc nie zwiększają czasu odpowiedzi.
 - **Eskalacja za powtórki:** automatyczna zamiana `usuń` → `wycisz` przy 2., 3. lub 5. naruszeniu autora w ruchomym oknie czasowym (10 min – 7 dni).
 - **Wyjątki:** na Discordzie pomijanie właściciela, administratorów (domyślnie włączone) oraz wybranych ról; na Twitchu automatyczne pomijanie właściciela kanału i moderatorów po odznakach czatu.
 - **Odporność i wydajność botów:** sprawiedliwa kolejka round-robin per kanał, 512-elementowy cache LRU wyników w RAM (klucze SHA-256 bez przechowywania tekstu czystych wiadomości), limit czasu oczekiwania 15 s, nieblokujące ponowienia HTTP 429 (`Retry-After` / `Ratelimit-Reset`), rozgrzewanie modeli przy starcie oraz wznawianie sesji Discord Gateway (`OP 6 RESUME`) z pomijaniem wiadomości starszych niż 15 s.
 - **Panel WWW:**
-  - **Przegląd:** status bota i modeli (w tym wykrywanie brakujących uprawnień na Discordzie oraz `/mod` na Twitchu), liczniki dla 7/30 dni, dzienny wykres słupkowy (zablokowane + oznaczone), trójkąt radarowy kategorii, ranking najczęstszych naruszeń oraz okno **Raport e-mail** do konfiguracji i testowej wysyłki cotygodniowych podsumowań przez SMTP / Mailpit.
+  - **Przegląd:** status bota i modeli (w tym wykrywanie brakujących uprawnień na Discordzie oraz `/mod` na Twitchu), liczniki dla 7/30 dni, dzienny wykres słupkowy (zablokowane + oznaczone), wykres radarowy kategorii, ranking najczęstszych naruszeń oraz okno **Raport e-mail** do konfiguracji i testowej wysyłki cotygodniowych podsumowań przez SMTP / Mailpit.
   - **Kanały:** do 2 kanałów na serwer Discorda (lub czat kanału na Twitchu), wybór języka i modelu na karcie kanału, pauzowanie/odłączanie, ostrzeżenie gdy bot jest offline lub brakuje mu uprawnień oraz karta wyjątków (przełącznik administratorów + role).
   - **Limity:** reguły kategorii, sekcja powtórek i wyciszenia (eskalacja, okno zliczania, czas wyciszenia) oraz okno **Sprawdź wiadomość** do testowania dowolnego tekstu na żywo bez wysyłania go na czat.
   - **Logi:** filtrowanie po kanale, kategorii, akcji i błędnych decyzjach, paginacja, permalinki zdarzeń oraz przycisk **Oznacz jako błędną decyzję** (wyłącza pomyłkę z eskalacji i rankingu).
@@ -123,7 +123,7 @@ docker compose exec -T php php bin/doctor.php --offline
 ```shell
 docker compose exec -T php php bin/migrate.php
 ```
-Nowe migracje dodaje się jako kolejne pliki `database/migrations/0010_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji.
+Nowe migracje dodaje się jako kolejne pliki `database/migrations/0011_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji.
 
 ### Sprawdzenie jednej wiadomości i pomiar modeli
 ```shell

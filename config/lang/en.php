@@ -137,6 +137,7 @@ return [
     "category.harassment" => "Harassment",
     "category.racism" => "Racism",
     "category.profanity" => "Profanity",
+    "category.scam" => "Spam & scams",
     "level.off" => "Not watching",
     "level.relaxed" => "Relaxed",
     "level.balanced" => "Balanced",

@@ -137,6 +137,7 @@ return [
     "category.harassment" => "Nękanie",
     "category.racism" => "Rasizm",
     "category.profanity" => "Przekleństwa",
+    "category.scam" => "Spam i oszustwa",
     "level.off" => "Bez nadzoru",
     "level.relaxed" => "Luźno",
     "level.balanced" => "Średnio",

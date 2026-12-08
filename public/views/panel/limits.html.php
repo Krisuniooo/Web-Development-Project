@@ -4,6 +4,7 @@ $categoryIcons = [
     'racism' => 'fa-shield-halved',
     'harassment' => 'fa-hand',
     'profanity' => 'fa-comment-slash',
+    'scam' => 'fa-link-slash',
 ];
 ?>
 

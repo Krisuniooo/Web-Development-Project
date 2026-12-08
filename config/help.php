@@ -31,14 +31,14 @@ return [
         [
             'heading' => 'Levels, actions, and escalation',
             'blocks' => [
-                'On the Limits tab, configure each category (Racism, Harassment, Profanity) with a sensitivity level (Off, Relaxed, Balanced, Strict) and an action:',
+                'On the Limits tab, configure each category (Racism, Harassment, Profanity, Spam & scams) with a sensitivity level (Off, Relaxed, Balanced, Strict) and an action:',
                 [
                     'Flag: records the message in Logs without deleting or punishing it — useful for testing rules on a live chat first.',
                     'Delete: removes the offending message immediately.',
                     'Timeout: deletes the message and temporarily mutes the author for the channel\'s chosen timeout duration (1 min to 24 h). {app} never issues automatic permanent bans.',
                     'Escalate Delete to Timeout: optionally upgrades Delete to a Timeout on the 2nd, 3rd, or 5th offence within a rolling window (10 min to 7 d).',
                 ],
-                'Use the Check a message box at the bottom of Limits to test any text against all levels without sending anything to your chat.',
+                'Use the Check a message button at the top of Limits to test any text against all levels without sending anything to your chat.',
             ],
         ],
         [
@@ -87,14 +87,14 @@ return [
         [
             'heading' => 'Poziomy, akcje i eskalacja',
             'blocks' => [
-                'W zakładce Limity ustawiasz dla każdej kategorii (Rasizm, Nękanie, Wulgaryzmy) poziom czułości (Wył., Luźno, Średnio, Surowo) oraz akcję:',
+                'W zakładce Limity ustawiasz dla każdej kategorii (Rasizm, Nękanie, Przekleństwa, Spam i oszustwa) poziom czułości (Wył., Luźno, Średnio, Surowo) oraz akcję:',
                 [
                     'Oznacz: zapisuje zdarzenie w Logach bez usuwania wiadomości — idealne do przetestowania zasad na żywym czacie.',
                     'Usuń: natychmiast usuwa wiadomość łamiącą zasadę.',
                     'Wycisz: usuwa wiadomość i czasowo wycisza autora na wybrany czas (od 1 min do 24 godz.). {app} nigdy nie nakłada automatycznych stałych banów.',
                     'Eskaluj usunięcie na wyciszenie: opcjonalnie zamienia Usuń na Wycisz przy 2., 3. lub 5. naruszeniu w ruchomym oknie czasowym (od 10 min do 7 dni).',
                 ],
-                'Na dole zakładki Limity znajduje się pole Sprawdź wiadomość, które pozwala przetestować dowolny tekst na wszystkich poziomach bez wysyłania czegokolwiek na czat.',
+                'Na górze zakładki Limity znajduje się przycisk Sprawdź wiadomość, który pozwala przetestować dowolny tekst na wszystkich poziomach bez wysyłania czegokolwiek na czat.',
             ],
         ],
         [
