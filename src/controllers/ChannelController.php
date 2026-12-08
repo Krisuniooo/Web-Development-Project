@@ -442,15 +442,17 @@ final class ChannelController extends AbstractPanelController
             }
 
             if (!SmtpClient::isConfigured()) {
-                $isSaved = $servers->savePendingReportEmail($user['platform'], $managedServer['id'], $email, $language, null);
-                $_SESSION['notice'] = $isSaved
+                $claim = $servers->claimPendingReportEmail(
+                    $user['platform'],
+                    $managedServer['id'],
+                    $email,
+                    $language,
+                    null,
+                    self::REPORT_VERIFY_COOLDOWN_SECONDS,
+                );
+                $_SESSION['notice'] = $claim['status'] === 'claimed'
                     ? ['text' => 'report.pending_no_smtp', 'isError' => false]
                     : ['text' => 'report.save_error', 'isError' => true];
-                $this->redirect(self::REPORT_URL);
-            }
-
-            if ($servers->hasRecentReportVerification($user['platform'], $managedServer['id'], self::REPORT_VERIFY_COOLDOWN_SECONDS)) {
-                $_SESSION['notice'] = ['text' => 'report.verify_rate_limited', 'isError' => true];
                 $this->redirect(self::REPORT_URL);
             }
 
@@ -458,24 +460,38 @@ final class ChannelController extends AbstractPanelController
             $tokenHash = hash('sha256', $token);
             $mail = WeeklyReport::renderVerification($language, (string) getenv('APP_URL'), $token);
 
-            $pdo->beginTransaction();
+            // Atomically claim the cooldown slot BEFORE SMTP I/O so no DB transaction/row lock is held over the network
+            $claim = $servers->claimPendingReportEmail(
+                $user['platform'],
+                $managedServer['id'],
+                $email,
+                $language,
+                $tokenHash,
+                self::REPORT_VERIFY_COOLDOWN_SECONDS,
+            );
+
+            if ($claim['status'] === 'rate_limited') {
+                $_SESSION['notice'] = ['text' => 'report.verify_rate_limited', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
+            if ($claim['status'] !== 'claimed' || $claim['previous'] === null) {
+                $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
 
             try {
-                $saved = $servers->savePendingReportEmail($user['platform'], $managedServer['id'], $email, $language, $tokenHash);
-
-                if (!$saved) {
-                    $pdo->rollBack();
-                    $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
-                    $this->redirect(self::REPORT_URL);
-                }
-
                 SmtpClient::fromEnvironment()->send($email, $mail['subject'], $mail['text'], $mail['html']);
-                $pdo->commit();
             } catch (RuntimeException $error) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-
+                // Restore previous verified email on SMTP failure while keeping report_verify_sent_at set
+                $prev = $claim['previous'];
+                $servers->restoreReportEmailAfterFailure(
+                    $user['platform'],
+                    $managedServer['id'],
+                    $prev['email'],
+                    $prev['language'],
+                    $prev['verifiedAt'],
+                );
                 throw $error;
             }
 
@@ -513,7 +529,8 @@ final class ChannelController extends AbstractPanelController
                 $this->redirect(self::REPORT_URL);
             }
 
-            if ($servers->hasRecentManualReportSent($user['platform'], $managedServer['id'], self::REPORT_COOLDOWN_SECONDS)) {
+            // Atomically claim the cooldown slot BEFORE SMTP I/O so concurrent sessions cannot multiply emails
+            if (!$servers->claimManualReportSend($user['platform'], $managedServer['id'], self::REPORT_COOLDOWN_SECONDS)) {
                 $_SESSION['notice'] = ['text' => 'report.send_rate_limited', 'isError' => true];
                 $this->redirect(self::REPORT_URL);
             }
@@ -521,7 +538,6 @@ final class ChannelController extends AbstractPanelController
             $stats = WeeklyReport::collect($pdo, $user['platform'], $managedServer['id'], $managedServer['name']);
             $email = WeeklyReport::render($stats, $settings['language'], (string) getenv('APP_URL'));
             SmtpClient::fromEnvironment()->send($settings['email'], $email['subject'], $email['text'], $email['html']);
-            $servers->markManualReportSent($user['platform'], $managedServer['id']);
             $_SESSION['notice'] = ['text' => 'report.sent', 'isError' => false];
         } catch (RuntimeException $exception) {
             error_log('Panel could not send weekly report email: ' . strtok($exception->getMessage(), "\n"));

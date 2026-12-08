@@ -226,7 +226,11 @@ final class ServerRepository
         ];
     }
 
-    /** Clears the weekly report email and any pending verification token for a server. */
+    /**
+     * Clears the weekly report email and any pending verification token for a server.
+     * Deliberately keeps report_verify_sent_at and report_manual_sent_at intact so clearing the address
+     * cannot be abused to reset per-server email cooldowns.
+     */
     public function clearReportSettings(string $platform, string $platformServerId, string $language): bool
     {
         $statement = $this->pdo->prepare(
@@ -235,7 +239,6 @@ final class ServerRepository
                  report_language = CAST(:language AS chat_language),
                  report_email_verified_at = NULL,
                  report_verify_token_hash = NULL,
-                 report_verify_sent_at = NULL,
                  report_verify_expires_at = NULL
              WHERE platform = :platform AND platform_server_id = :platform_server_id',
         );
@@ -266,37 +269,112 @@ final class ServerRepository
     }
 
     /**
-     * Saves a new or unverified weekly report email and stores the SHA-256 hash of its 24h confirmation token.
-     * Clears report_email_verified_at until the recipient clicks the verification link.
+     * Atomically enforces the per-server verification cooldown and saves a pending weekly-report email
+     * with its 24h SHA-256 token hash without holding a DB transaction open across SMTP network I/O.
+     *
+     * @return array{
+     *     status: 'claimed'|'rate_limited'|'missing',
+     *     previous: ?array{email: ?string, language: string, verifiedAt: ?string},
+     * }
      */
-    public function savePendingReportEmail(
+    public function claimPendingReportEmail(
         string $platform,
         string $platformServerId,
         string $email,
         string $language,
         ?string $tokenHash,
-    ): bool {
-        $statement = $this->pdo->prepare(
-            "UPDATE servers
-             SET report_email = :email,
-                 report_language = CAST(:language AS chat_language),
-                 report_email_verified_at = NULL,
-                 report_verify_token_hash = :token_hash,
-                 report_verify_sent_at = CASE WHEN :has_token THEN now() ELSE report_verify_sent_at END,
-                 report_verify_expires_at = CASE WHEN :has_token_exp THEN now() + interval '24 hours' ELSE NULL END
-             WHERE platform = :platform AND platform_server_id = :platform_server_id",
-        );
+        int $cooldownSeconds,
+    ): array {
         $hasToken = $tokenHash !== null;
+        $statement = $this->pdo->prepare(
+            "WITH prev AS (
+                 SELECT id, report_email, CAST(report_language AS TEXT) AS report_language, report_email_verified_at
+                 FROM servers
+                 WHERE platform = :platform AND platform_server_id = :platform_server_id
+                 FOR UPDATE
+             ), updated AS (
+                 UPDATE servers s
+                 SET report_email = :email,
+                     report_language = CAST(:language AS chat_language),
+                     report_email_verified_at = NULL,
+                     report_verify_token_hash = :token_hash,
+                     report_verify_sent_at = CASE WHEN :has_token THEN now() ELSE s.report_verify_sent_at END,
+                     report_verify_expires_at = CASE WHEN :has_token_exp THEN now() + interval '24 hours' ELSE NULL END
+                 FROM prev
+                 WHERE s.id = prev.id
+                   AND (
+                       :skip_cooldown
+                       OR s.report_verify_sent_at IS NULL
+                       OR s.report_verify_sent_at <= now() - make_interval(secs => :cooldown)
+                   )
+                 RETURNING prev.report_email AS prev_email,
+                           prev.report_language AS prev_language,
+                           prev.report_email_verified_at AS prev_verified_at
+             )
+             SELECT (SELECT COUNT(*) FROM prev) AS existed,
+                    updated.prev_email,
+                    updated.prev_language,
+                    updated.prev_verified_at
+             FROM (SELECT 1) AS dummy
+             LEFT JOIN updated ON true",
+        );
+        $statement->bindValue('platform', $platform);
+        $statement->bindValue('platform_server_id', $platformServerId);
         $statement->bindValue('email', $email);
         $statement->bindValue('language', $language);
         $statement->bindValue('token_hash', $tokenHash, $hasToken ? PDO::PARAM_STR : PDO::PARAM_NULL);
         $statement->bindValue('has_token', $hasToken, PDO::PARAM_BOOL);
         $statement->bindValue('has_token_exp', $hasToken, PDO::PARAM_BOOL);
+        $statement->bindValue('skip_cooldown', !$hasToken, PDO::PARAM_BOOL);
+        $statement->bindValue('cooldown', max(1, $cooldownSeconds), PDO::PARAM_INT);
+        $statement->execute();
+
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        if (!is_array($row) || (int) ($row['existed'] ?? 0) === 0) {
+            return ['status' => 'missing', 'previous' => null];
+        }
+
+        if (!is_string($row['prev_language'] ?? null)) {
+            return ['status' => 'rate_limited', 'previous' => null];
+        }
+
+        return [
+            'status' => 'claimed',
+            'previous' => [
+                'email' => is_string($row['prev_email']) && $row['prev_email'] !== '' ? $row['prev_email'] : null,
+                'language' => $row['prev_language'],
+                'verifiedAt' => is_string($row['prev_verified_at']) && $row['prev_verified_at'] !== '' ? $row['prev_verified_at'] : null,
+            ],
+        ];
+    }
+
+    /**
+     * Restores the previous email/verification state if sending the confirmation email failed over SMTP,
+     * while leaving report_verify_sent_at set to prevent rapid retry amplification against an overloaded MTA.
+     */
+    public function restoreReportEmailAfterFailure(
+        string $platform,
+        string $platformServerId,
+        ?string $previousEmail,
+        string $previousLanguage,
+        ?string $previousVerifiedAt,
+    ): void {
+        $statement = $this->pdo->prepare(
+            'UPDATE servers
+             SET report_email = :email,
+                 report_language = CAST(:language AS chat_language),
+                 report_email_verified_at = :verified_at,
+                 report_verify_token_hash = NULL,
+                 report_verify_expires_at = NULL
+             WHERE platform = :platform AND platform_server_id = :platform_server_id',
+        );
+        $statement->bindValue('email', $previousEmail, $previousEmail !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
+        $statement->bindValue('language', $previousLanguage);
+        $statement->bindValue('verified_at', $previousVerifiedAt, $previousVerifiedAt !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
         $statement->bindValue('platform', $platform);
         $statement->bindValue('platform_server_id', $platformServerId);
         $statement->execute();
-
-        return $statement->rowCount() === 1;
     }
 
     /**
@@ -365,6 +443,32 @@ final class ServerRepository
         $statement->execute();
 
         return $statement->fetchColumn() !== false;
+    }
+
+    /**
+     * Atomically claims a manual "Send test summary now" slot for a verified server outside any SMTP transaction,
+     * preventing concurrent sessions from multiplying manual report emails and leaving report_sent_at untouched.
+     */
+    public function claimManualReportSend(string $platform, string $platformServerId, int $cooldownSeconds): bool
+    {
+        $statement = $this->pdo->prepare(
+            'UPDATE servers
+             SET report_manual_sent_at = now()
+             WHERE platform = :platform
+               AND platform_server_id = :platform_server_id
+               AND report_email IS NOT NULL
+               AND report_email_verified_at IS NOT NULL
+               AND (
+                   report_manual_sent_at IS NULL
+                   OR report_manual_sent_at <= now() - make_interval(secs => :seconds)
+               )',
+        );
+        $statement->bindValue('platform', $platform);
+        $statement->bindValue('platform_server_id', $platformServerId);
+        $statement->bindValue('seconds', max(1, $cooldownSeconds), PDO::PARAM_INT);
+        $statement->execute();
+
+        return $statement->rowCount() === 1;
     }
 
     /** Records that the scheduled weekly email summary was just sent by cron for this server. */
