@@ -69,27 +69,30 @@ final class MessageClassifier
     /**
      * The model's answer for each category, from 0 (no) to 1 (yes). Waits for it.
      *
+     * @param list<string>|null $categories subset of categories to ask, or null for all configured in this language
      * @return array<string, float>
      */
-    public function scores(string $text, string $language): array
+    public function scores(string $text, string $language, ?array $categories = null): array
     {
-        $request = $this->scoresRequest($text, $language);
+        $request = $this->scoresRequest($text, $language, $categories);
 
-        return $this->readScores($request, curl_exec($request), $language);
+        return $this->readScores($request, curl_exec($request), $language, $categories);
     }
 
     /**
      * The question about a message, ready to send. The bot sends it alongside others without waiting,
      * and gives the finished request to readScores().
+     *
+     * @param list<string>|null $categories subset of categories to ask, or null for all configured in this language
      */
-    public function scoresRequest(string $text, string $language): CurlHandle
+    public function scoresRequest(string $text, string $language, ?array $categories = null): CurlHandle
     {
         return $this->prepare('/v1/systemone', [
             'state' => $text,
-            // one question per category, each answered with a number
+            // one question per active category, each answered with a number
             'questions' => array_map(
                 fn(string $question): array => ['type' => 'noul', 'instructions' => $question],
-                $this->questions($language),
+                $this->questions($language, $categories),
             ),
         ], self::TIMEOUT_SECONDS);
     }
@@ -98,14 +101,15 @@ final class MessageClassifier
      * The scores from a finished request of scoresRequest().
      *
      * @param string|false|null $response what the request returned, false or null when it got nothing
+     * @param list<string>|null $categories subset of categories that were asked, or null for all
      * @return array<string, float>
      */
-    public function readScores(CurlHandle $request, string|false|null $response, string $language): array
+    public function readScores(CurlHandle $request, string|false|null $response, string $language, ?array $categories = null): array
     {
         $answer = $this->answer($request, $response);
         $scores = [];
 
-        foreach (array_keys($this->questions($language)) as $category) {
+        foreach (array_keys($this->questions($language, $categories)) as $category) {
             $score = $answer['answers'][$category]['noul'] ?? null;
 
             if (!is_int($score) && !is_float($score)) {
@@ -173,11 +177,34 @@ final class MessageClassifier
         return $score >= $threshold;
     }
 
-    /** @return array<string, string> the questions in this language, by category */
-    public function questions(string $language): array
+    /**
+     * @param list<string>|null $categories subset of categories to return, or null for every category in this language
+     * @return array<string, string> the questions in this language, by category
+     */
+    public function questions(string $language, ?array $categories = null): array
     {
-        return $this->model['questions'][$language]
+        $all = $this->model['questions'][$language]
             ?? throw new RuntimeException("The model $this->modelName has no questions in the language $language");
+
+        if ($categories === null) {
+            return $all;
+        }
+
+        $wanted = array_flip($categories);
+
+        foreach ($categories as $category) {
+            if (!isset($all[$category])) {
+                throw new RuntimeException("The model $this->modelName has no question about $category in $language");
+            }
+        }
+
+        $filtered = array_intersect_key($all, $wanted);
+
+        if ($filtered === []) {
+            throw new RuntimeException("No moderation categories requested for $this->modelName in $language");
+        }
+
+        return $filtered;
     }
 
     private function prepare(string $path, ?array $body, int $timeoutSeconds): CurlHandle

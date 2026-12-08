@@ -158,6 +158,45 @@ final class ModerationQueueTest extends TestCase
         $this->assertSame([], $broken);
     }
 
+    public function testActiveCategoriesSkipsOffRulesAndAllOffChannelFinishesLocally(): void
+    {
+        $now = 1000.0;
+        $queue = $this->makeQueue($now, $checked, $broken);
+        $mixed = $this->settings(1, 'relaxed');
+        $mixed['rules']['profanity']['level'] = MessageClassifier::LEVEL_OFF;
+        $mixed['rules']['scam'] = ['level' => MessageClassifier::LEVEL_OFF, 'action' => ChannelRule::ACTION_DELETE];
+
+        $this->assertSame(['harassment', 'racism'], ModerationQueue::activeCategories($mixed));
+
+        // a channel with every rule set to off skips the model completely and still completes locally
+        $allOff = $this->settings(2, MessageClassifier::LEVEL_OFF);
+        $queue->add($this->message('m-off', 'never reaches basal'), $allOff);
+        $this->quietly(fn() => $queue->tick());
+
+        $this->assertSame(['m-off'], $checked);
+        $this->assertSame([], $broken);
+        $this->assertSame(0, $queue->waitingCount());
+    }
+
+    public function testScoreCacheMergesPerCategoryScoresAndDetectsMissingCategories(): void
+    {
+        $now = 1000.0;
+        $queue = $this->makeQueue($now, $checked, $broken);
+
+        // channel 1 only asked racism + harassment
+        $queue->rememberScores('basal-mini', 'en', 'free nitro link', ['racism' => 0.02, 'harassment' => 0.03]);
+        $this->assertSame(['racism' => 0.02, 'harassment' => 0.03], $queue->lookupScores('basal-mini', 'en', 'free nitro link', ['racism']));
+        // channel 2 also needs scam, which is not cached yet
+        $this->assertSame(null, $queue->lookupScores('basal-mini', 'en', 'free nitro link', ['racism', 'scam']));
+
+        // merging the newly fetched scam score keeps the earlier racism/harassment scores intact
+        $queue->rememberScores('basal-mini', 'en', 'free nitro link', ['scam' => 0.96]);
+        $this->assertSame(
+            ['racism' => 0.02, 'harassment' => 0.03, 'scam' => 0.96],
+            $queue->lookupScores('basal-mini', 'en', 'free nitro link', ['racism', 'harassment', 'scam']),
+        );
+    }
+
     /**
      * @param list<string>|null $checked
      * @param list<string>|null $broken

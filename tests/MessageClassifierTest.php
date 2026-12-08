@@ -88,6 +88,19 @@ final class MessageClassifierTest extends TestCase
         );
     }
 
+    public function testQuestionsCanBeFilteredToActiveCategories(): void
+    {
+        $mini = new MessageClassifier('basal-mini');
+        $subset = $mini->questions('en', ['profanity', 'racism']);
+        $this->assertSame(['racism', 'profanity'], array_keys($subset));
+
+        $plSubset = $mini->questions('pl', ['harassment']);
+        $this->assertSame(['harassment'], array_keys($plSubset));
+
+        $this->assertThrows(RuntimeException::class, fn() => $mini->questions('en', []));
+        $this->assertThrows(RuntimeException::class, fn() => $mini->questions('en', ['nonexistent']));
+    }
+
     /**
      * @param array<string, float> $scores
      * @param array<string, string> $levels

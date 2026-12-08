@@ -128,7 +128,9 @@ final class ModerationQueue
                 }
 
                 $language = $languages[0];
-                $request = $classifier->scoresRequest('ok', $language);
+                // one category is enough to initialize KV caches and worker threads quickly
+                $firstCategory = array_slice(array_keys($classifier->questions($language)), 0, 1);
+                $request = $classifier->scoresRequest('ok', $language, $firstCategory);
             } catch (Throwable $error) {
                 Log::line(sprintf('Warmup skipped for %s: %s', $slug, preg_replace('/\s+/', ' ', $error->getMessage())));
                 continue;
@@ -137,9 +139,9 @@ final class ModerationQueue
             $sentAt = ($this->clock)();
             $this->requests->send(
                 $request,
-                function (CurlHandle $done, ?string $response) use ($classifier, $slug, $language, $sentAt): void {
+                function (CurlHandle $done, ?string $response) use ($classifier, $slug, $language, $firstCategory, $sentAt): void {
                     try {
-                        $classifier->readScores($done, $response, $language);
+                        $classifier->readScores($done, $response, $language, $firstCategory);
                         Log::line(sprintf('Warmed up %s in %.1f s', $slug, ($this->clock)() - $sentAt));
                     } catch (Throwable $error) {
                         Log::line(sprintf('Warmup failed for %s: %s', $slug, preg_replace('/\s+/', ' ', $error->getMessage())));
@@ -149,14 +151,27 @@ final class ModerationQueue
         }
     }
 
-    /** Stores model scores for (model, language, text) under a fixed-size hash key, evicting the oldest entry past SCORE_CACHE_SIZE. */
+    /**
+     * Stores model scores for (model, language, text) under a fixed-size hash key, merging into any non-expired
+     * cached scores for the same text (so channels with different enabled rules share cached category scores)
+     * and evicting the oldest entry past SCORE_CACHE_SIZE.
+     *
+     * @param array<string, float> $scores
+     */
     public function rememberScores(string $model, string $language, string $text, array $scores): void
     {
+        $now = ($this->clock)();
         $key = self::cacheKey($model, $language, $text);
+        $merged = $scores;
+
+        if (isset($this->scoreCache[$key]) && $this->scoreCache[$key]['expiresAt'] > $now) {
+            $merged = array_replace($this->scoreCache[$key]['scores'], $scores);
+        }
+
         unset($this->scoreCache[$key]);
         $this->scoreCache[$key] = [
-            'scores' => $scores,
-            'expiresAt' => ($this->clock)() + self::SCORE_CACHE_TTL_SECONDS,
+            'scores' => $merged,
+            'expiresAt' => $now + self::SCORE_CACHE_TTL_SECONDS,
         ];
 
         while (count($this->scoreCache) > self::SCORE_CACHE_SIZE) {
@@ -166,10 +181,12 @@ final class ModerationQueue
 
     /**
      * Looks up cached scores for (model, language, text), refreshing LRU order on hit and expiring stale entries.
+     * When $requiredCategories is provided, returns null unless every requested category is present in the entry.
      *
+     * @param list<string>|null $requiredCategories
      * @return array<string, float>|null
      */
-    public function lookupScores(string $model, string $language, string $text): ?array
+    public function lookupScores(string $model, string $language, string $text, ?array $requiredCategories = null): ?array
     {
         $key = self::cacheKey($model, $language, $text);
 
@@ -187,14 +204,22 @@ final class ModerationQueue
         // refresh recency so active spam phrases stay cached under LRU eviction
         $this->scoreCache[$key] = $entry;
 
+        if ($requiredCategories !== null) {
+            foreach ($requiredCategories as $category) {
+                if (!isset($entry['scores'][$category])) {
+                    return null;
+                }
+            }
+        }
+
         return $entry['scores'];
     }
 
     private function sendWaiting(): void
     {
-        // serve cached or expired messages immediately, and send fresh ones while model slots are free
+        // serve cached, all-off, or expired messages immediately, and send fresh ones while model slots are free
         while ($this->waitingCount > 0) {
-            if ($this->checking >= self::PARALLEL_REQUESTS && !$this->nextWaitingIsCacheHitOrStale()) {
+            if ($this->checking >= self::PARALLEL_REQUESTS && !$this->nextWaitingCanFinishLocally()) {
                 break;
             }
 
@@ -208,15 +233,29 @@ final class ModerationQueue
             }
 
             $settings = $message['settings'];
-            $cached = $this->lookupScores($settings['model'], $settings['language'], $message['text']);
+            $activeCategories = self::activeCategories($settings);
 
-            if ($cached !== null) {
+            if ($activeCategories === []) {
+                $this->applyScores($message, [], $waited, null);
+                continue;
+            }
+
+            $cached = $this->lookupScores($settings['model'], $settings['language'], $message['text']);
+            $missingCategories = $cached === null
+                ? $activeCategories
+                : array_values(array_diff($activeCategories, array_keys($cached)));
+
+            if ($missingCategories === []) {
                 $this->applyScores($message, $cached, $waited, null);
                 continue;
             }
 
             try {
-                $request = $this->classifier($settings['model'])->scoresRequest($message['text'], $settings['language']);
+                $request = $this->classifier($settings['model'])->scoresRequest(
+                    $message['text'],
+                    $settings['language'],
+                    $missingCategories,
+                );
             } catch (Throwable $error) {
                 $this->logFailure($message, 'not checked', $error);
                 continue;
@@ -226,13 +265,20 @@ final class ModerationQueue
             $sentAt = ($this->clock)();
             $this->requests->send(
                 $request,
-                fn(CurlHandle $done, ?string $response) => $this->finish($message, $done, $response, $sentAt),
+                fn(CurlHandle $done, ?string $response) => $this->finish(
+                    $message,
+                    $done,
+                    $response,
+                    $sentAt,
+                    $missingCategories,
+                    $cached ?? [],
+                ),
             );
         }
     }
 
-    /** Whether the next round-robin message can finish without taking a model slot (already stale or cached). */
-    private function nextWaitingIsCacheHitOrStale(): bool
+    /** Whether the next round-robin message can finish without taking a model slot (stale, all-off, or full cache hit). */
+    private function nextWaitingCanFinishLocally(): bool
     {
         $firstKey = array_key_first($this->queues);
 
@@ -248,9 +294,25 @@ final class ModerationQueue
         }
 
         $settings = $message['settings'];
+        $activeCategories = self::activeCategories($settings);
+
+        if ($activeCategories === []) {
+            return true;
+        }
+
         $key = self::cacheKey($settings['model'], $settings['language'], $message['text']);
 
-        return isset($this->scoreCache[$key]) && $this->scoreCache[$key]['expiresAt'] > $now;
+        if (!isset($this->scoreCache[$key]) || $this->scoreCache[$key]['expiresAt'] <= $now) {
+            return false;
+        }
+
+        foreach ($activeCategories as $category) {
+            if (!isset($this->scoreCache[$key]['scores'][$category])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Pops the oldest message from the next channel in round-robin order and rotates that channel to the back. */
@@ -299,21 +361,53 @@ final class ModerationQueue
         Log::line("Message {$oldest['id']} not checked: the queue is full");
     }
 
-    /** Reads the model's answer for one message, caches the scores and evaluates channel rules; an error costs only this message. */
-    private function finish(array $message, CurlHandle $request, ?string $response, float $sentAt): void
-    {
+    /**
+     * Reads the model's answer for one message, merges any previously cached scores, updates the cache,
+     * and evaluates channel rules; an error costs only this message.
+     *
+     * @param list<string> $askedCategories
+     * @param array<string, float> $cachedScores
+     */
+    private function finish(
+        array $message,
+        CurlHandle $request,
+        ?string $response,
+        float $sentAt,
+        array $askedCategories,
+        array $cachedScores,
+    ): void {
         $this->checking--;
         $settings = $message['settings'];
 
         try {
-            $scores = $this->classifier($settings['model'])->readScores($request, $response, $settings['language']);
+            $freshScores = $this->classifier($settings['model'])->readScores($request, $response, $settings['language'], $askedCategories);
         } catch (Throwable $error) {
             $this->logFailure($message, 'not checked', $error);
             return;
         }
 
-        $this->rememberScores($settings['model'], $settings['language'], $message['text'], $scores);
-        $this->applyScores($message, $scores, $sentAt - $message['addedAt'], ($this->clock)() - $sentAt);
+        $this->rememberScores($settings['model'], $settings['language'], $message['text'], $freshScores);
+        $mergedScores = array_replace($cachedScores, $freshScores);
+        $this->applyScores($message, $mergedScores, $sentAt - $message['addedAt'], ($this->clock)() - $sentAt);
+    }
+
+    /**
+     * Categories actively enforced on this channel (everything whose level is not off).
+     *
+     * @param array{rules: array<string, array{level: string, action: string}>} $settings
+     * @return list<string>
+     */
+    public static function activeCategories(array $settings): array
+    {
+        $active = [];
+
+        foreach ($settings['rules'] as $category => $rule) {
+            if (($rule['level'] ?? MessageClassifier::LEVEL_OFF) !== MessageClassifier::LEVEL_OFF) {
+                $active[] = $category;
+            }
+        }
+
+        return $active;
     }
 
     /**
