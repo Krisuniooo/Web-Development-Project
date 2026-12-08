@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Controller\AuthController;
+use App\Controller\BugReportController;
 use App\Controller\ChannelController;
 use App\Controller\DefaultController;
 use App\Controller\MessageCheckController;
@@ -52,6 +53,8 @@ $routing->post('/app/check-message', MessageCheckController::class, 'check');
 $routing->get('/app/logs', PanelController::class, 'logs');
 $routing->post('/app/logs/feedback', ChannelController::class, 'setEventFeedback');
 $routing->get('/app/logs/{id}', PanelController::class, 'logEvent');
+$routing->get('/app/bugs', BugReportController::class, 'index');
+$routing->post('/app/bugs', BugReportController::class, 'create');
 
 // what a request prints waits here, so an error in the middle of a page leaves no half of it behind
 ob_start();

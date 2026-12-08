@@ -19,6 +19,7 @@ use App\Repository\ChannelRepository;
 use App\Repository\ModerationEventRepository;
 use App\Repository\ServerRepository;
 use App\Repository\ServiceStatusRepository;
+use App\Service\ImageUpload;
 use App\Service\ServerAccess;
 use RuntimeException;
 use Throwable;
@@ -401,6 +402,7 @@ final class PanelController extends AbstractPanelController
             'notice' => is_string($notice['text'] ?? null) ? ['text' => $notice['text'], 'isError' => ($notice['isError'] ?? false) === true] : null,
             'savedChannelId' => is_int($savedChannelId) ? $savedChannelId : null,
             'savedField' => is_string($savedField) ? $savedField : null,
+            'maxUploadBytes' => ImageUpload::MAX_BYTES,
         ]);
     }
 

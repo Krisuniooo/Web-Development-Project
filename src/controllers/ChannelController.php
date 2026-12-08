@@ -476,37 +476,6 @@ final class ChannelController extends AbstractPanelController
         return '/app/logs';
     }
 
-    /**
-     * For every form here: refuses one from another site, and sends away a visitor who is not logged in
-     * or has no server chosen.
-     *
-     * @return array{array{platform: string, id: string, name: string, avatarUrl: ?string}, array{id: string, name: string}}
-     *     the user and the chosen server
-     */
-    private function requireForm(): array
-    {
-        if (!$this->isSameOriginRequest()) {
-            http_response_code(403);
-            exit;
-        }
-
-        $user = $this->requireLogin();
-
-        if (!$this->hasValidCsrfToken()) {
-            http_response_code(403);
-            exit;
-        }
-
-        // every form that changes settings checks permissions anew on the platform, never trusting the viewing cache
-        $managedServer = $this->access()->managedServer($user, fresh: true);
-
-        if ($managedServer === null) {
-            $this->redirectAfterAccessFailure();
-        }
-
-        return [$user, $managedServer];
-    }
-
     /** The channel a form names in "channel", or null unless it is a channel of the chosen server: a form can change no other. */
     private function postedChannel(ChannelRepository $repository, string $platform, string $serverId): ?Channel
     {

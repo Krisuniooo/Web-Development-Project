@@ -56,6 +56,35 @@ abstract class AbstractPanelController extends AppController
         return [$user, $managedServer];
     }
 
+    /**
+     * For every state-changing panel form: refuses cross-site requests, checks login and CSRF token,
+     * and verifies server access freshly on the platform (never trusting the viewing cache).
+     *
+     * @return array{array{platform: string, id: string, name: string, avatarUrl: ?string}, array{id: string, name: string}}
+     */
+    protected function requireForm(): array
+    {
+        if (!$this->isSameOriginRequest()) {
+            http_response_code(403);
+            exit;
+        }
+
+        $user = $this->requireLogin();
+
+        if (!$this->hasValidCsrfToken()) {
+            http_response_code(403);
+            exit;
+        }
+
+        $managedServer = $this->access()->managedServer($user, fresh: true);
+
+        if ($managedServer === null) {
+            $this->redirectAfterAccessFailure();
+        }
+
+        return [$user, $managedServer];
+    }
+
     /** Sends the user to /login?error=revoked if their token was rejected, or to /app/servers with an outage notice. */
     protected function redirectAfterAccessFailure(): never
     {
