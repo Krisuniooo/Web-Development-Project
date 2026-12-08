@@ -21,6 +21,7 @@ $routing->get('/status', DefaultController::class, 'status');
 $routing->get('/help', DefaultController::class, 'help');
 $routing->get('/privacy', DefaultController::class, 'privacy');
 $routing->get('/terms', DefaultController::class, 'terms');
+$routing->get('/report/verify', DefaultController::class, 'verifyReportEmail');
 $routing->get('/login', DefaultController::class, 'login');
 $routing->get('/auth/discord', AuthController::class, 'discord');
 $routing->get('/auth/discord/callback', AuthController::class, 'discordCallback');

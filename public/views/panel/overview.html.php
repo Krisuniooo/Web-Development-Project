@@ -41,6 +41,8 @@ foreach ($overview['models'] as $model) {
 }
 
 $stats = $overview['stats'];
+$reportVerified = $reportSettings !== null && $reportSettings['email'] !== null && $reportSettings['verifiedAt'] !== null;
+$reportPending = $reportSettings !== null && $reportSettings['email'] !== null && $reportSettings['verifiedAt'] === null;
 ?>
 
 <div class="overview-intro">
@@ -48,7 +50,7 @@ $stats = $overview['stats'];
     <?php if ($reportSettings !== null): ?>
         <button
             type="button"
-            class="overview-report--trigger<?= $reportSettings['email'] !== null ? ' is-active' : '' ?>"
+            class="overview-report--trigger<?= $reportVerified ? ' is-active' : '' ?>"
             data-report-open
             aria-haspopup="dialog"
             aria-controls="weekly-report-dialog"
@@ -56,8 +58,10 @@ $stats = $overview['stats'];
         >
             <i class="fa-regular fa-envelope" aria-hidden="true"></i>
             <span><?= $t('report.button') ?></span>
-            <?php if ($reportSettings['email'] !== null): ?>
+            <?php if ($reportVerified): ?>
                 <span class="overview-report--dot" aria-hidden="true"></span>
+            <?php elseif ($reportPending): ?>
+                <span class="overview-report--dot is-pending" aria-hidden="true"></span>
             <?php endif; ?>
         </button>
     <?php endif; ?>
@@ -409,6 +413,12 @@ $stats = $overview['stats'];
                     <?= $t('report.not_configured') ?>
                 </p>
             <?php endif; ?>
+            <?php if ($reportPending): ?>
+                <p class="overview-report--pending" role="status">
+                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                    <?= $t('report.pending_notice') ?>
+                </p>
+            <?php endif; ?>
             <form method="post" action="/app/report/settings" class="overview-report--form">
                 <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                 <div class="overview-report--field">
@@ -437,7 +447,7 @@ $stats = $overview['stats'];
                     <button type="submit" class="panel-button is-primary"><?= $t('report.save') ?></button>
                 </div>
             </form>
-            <?php if ($reportSettings['email'] !== null && $smtpConfigured): ?>
+            <?php if ($reportVerified && $smtpConfigured): ?>
                 <form method="post" action="/app/report/send" class="overview-report--test">
                     <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                     <button type="submit" class="panel-button is-tonal">

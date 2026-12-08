@@ -731,6 +731,10 @@
   background: var(--color-success);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 22%, transparent);
 }
+.overview-report--dot.is-pending {
+  background: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
 
 /* weekly email summary modal dialog */
 .overview-report--dialog {
@@ -800,13 +804,22 @@
   font-size: var(--font-size-sm);
   line-height: 1.5;
 }
-.overview-report--warn {
+.overview-report--warn,
+.overview-report--pending {
   display: flex;
   align-items: baseline;
   gap: var(--space-1);
   margin: 0;
   color: var(--color-muted);
   font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+.overview-report--pending {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+  border-radius: calc(var(--radius) / 2);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--color-text-secondary);
 }
 .overview-report--form {
   display: grid;

@@ -197,15 +197,16 @@ final class ServerRepository
     /**
      * Weekly email summary settings for one server, or null when the server is not saved.
      *
-     * @return array{email: ?string, language: string, sentAt: ?string}|null
+     * @return array{email: ?string, language: string, sentAt: ?string, verifiedAt: ?string}|null
      */
     public function findReportSettings(string $platform, string $platformServerId): ?array
     {
         $statement = $this->pdo->prepare(
-            'SELECT report_email, CAST(report_language AS TEXT) AS report_language,
-                    to_char(report_sent_at AT TIME ZONE \'UTC\', \'YYYY-MM-DD HH24:MI\') AS sent_at
+            "SELECT report_email, CAST(report_language AS TEXT) AS report_language,
+                    to_char(report_sent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS sent_at,
+                    to_char(report_email_verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS verified_at
              FROM servers
-             WHERE platform = :platform AND platform_server_id = :platform_server_id',
+             WHERE platform = :platform AND platform_server_id = :platform_server_id",
         );
         $statement->execute([
             'platform' => $platform,
@@ -221,25 +222,149 @@ final class ServerRepository
             'email' => is_string($row['report_email']) && $row['report_email'] !== '' ? $row['report_email'] : null,
             'language' => (string) $row['report_language'],
             'sentAt' => is_string($row['sent_at']) ? $row['sent_at'] : null,
+            'verifiedAt' => is_string($row['verified_at']) ? $row['verified_at'] : null,
         ];
     }
 
-    /** Saves or clears (when $email is null) the weekly email summary settings for a server. */
-    public function saveReportSettings(string $platform, string $platformServerId, ?string $email, string $language): bool
+    /** Clears the weekly report email and any pending verification token for a server. */
+    public function clearReportSettings(string $platform, string $platformServerId, string $language): bool
     {
         $statement = $this->pdo->prepare(
             'UPDATE servers
-             SET report_email = :email,
-                 report_language = CAST(:language AS chat_language)
+             SET report_email = NULL,
+                 report_language = CAST(:language AS chat_language),
+                 report_email_verified_at = NULL,
+                 report_verify_token_hash = NULL,
+                 report_verify_sent_at = NULL,
+                 report_verify_expires_at = NULL
              WHERE platform = :platform AND platform_server_id = :platform_server_id',
         );
-        $statement->bindValue('email', $email, $email === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+        $statement->execute([
+            'language' => $language,
+            'platform' => $platform,
+            'platform_server_id' => $platformServerId,
+        ]);
+
+        return $statement->rowCount() === 1;
+    }
+
+    /** Updates only the language for a server whose weekly report address is already verified. */
+    public function updateReportLanguage(string $platform, string $platformServerId, string $language): bool
+    {
+        $statement = $this->pdo->prepare(
+            'UPDATE servers
+             SET report_language = CAST(:language AS chat_language)
+             WHERE platform = :platform AND platform_server_id = :platform_server_id',
+        );
+        $statement->execute([
+            'language' => $language,
+            'platform' => $platform,
+            'platform_server_id' => $platformServerId,
+        ]);
+
+        return $statement->rowCount() === 1;
+    }
+
+    /**
+     * Saves a new or unverified weekly report email and stores the SHA-256 hash of its 24h confirmation token.
+     * Clears report_email_verified_at until the recipient clicks the verification link.
+     */
+    public function savePendingReportEmail(
+        string $platform,
+        string $platformServerId,
+        string $email,
+        string $language,
+        ?string $tokenHash,
+    ): bool {
+        $statement = $this->pdo->prepare(
+            "UPDATE servers
+             SET report_email = :email,
+                 report_language = CAST(:language AS chat_language),
+                 report_email_verified_at = NULL,
+                 report_verify_token_hash = :token_hash,
+                 report_verify_sent_at = CASE WHEN :has_token THEN now() ELSE report_verify_sent_at END,
+                 report_verify_expires_at = CASE WHEN :has_token_exp THEN now() + interval '24 hours' ELSE NULL END
+             WHERE platform = :platform AND platform_server_id = :platform_server_id",
+        );
+        $hasToken = $tokenHash !== null;
+        $statement->bindValue('email', $email);
         $statement->bindValue('language', $language);
+        $statement->bindValue('token_hash', $tokenHash, $hasToken ? PDO::PARAM_STR : PDO::PARAM_NULL);
+        $statement->bindValue('has_token', $hasToken, PDO::PARAM_BOOL);
+        $statement->bindValue('has_token_exp', $hasToken, PDO::PARAM_BOOL);
         $statement->bindValue('platform', $platform);
         $statement->bindValue('platform_server_id', $platformServerId);
         $statement->execute();
 
         return $statement->rowCount() === 1;
+    }
+
+    /**
+     * Atomically verifies a single-use 24h email confirmation token hash.
+     * Returns the confirmed server info, or null when the token is missing, already used, or expired.
+     *
+     * @return array{platform: string, name: string, email: string}|null
+     */
+    public function verifyReportEmailByTokenHash(string $tokenHash): ?array
+    {
+        $statement = $this->pdo->prepare(
+            'UPDATE servers
+             SET report_email_verified_at = now(),
+                 report_verify_token_hash = NULL,
+                 report_verify_expires_at = NULL
+             WHERE report_verify_token_hash = :token_hash
+               AND report_verify_expires_at > now()
+               AND report_email IS NOT NULL
+             RETURNING platform, name, report_email',
+        );
+        $statement->execute(['token_hash' => $tokenHash]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        if (!is_array($row)) {
+            return null;
+        }
+
+        return [
+            'platform' => (string) $row['platform'],
+            'name' => (string) $row['name'],
+            'email' => (string) $row['report_email'],
+        ];
+    }
+
+    /** Database-backed per-server cooldown check for manual weekly summary sends (cannot be bypassed by dropping cookies). */
+    public function hasRecentReportSent(string $platform, string $platformServerId, int $cooldownSeconds): bool
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT 1 FROM servers
+             WHERE platform = :platform
+               AND platform_server_id = :platform_server_id
+               AND report_sent_at IS NOT NULL
+               AND report_sent_at > now() - make_interval(secs => :seconds)',
+        );
+        $statement->bindValue('platform', $platform);
+        $statement->bindValue('platform_server_id', $platformServerId);
+        $statement->bindValue('seconds', $cooldownSeconds, PDO::PARAM_INT);
+        $statement->execute();
+
+        return $statement->fetchColumn() !== false;
+    }
+
+    /** Database-backed per-server cooldown check for confirmation emails (prevents spamming verification links). */
+    public function hasRecentReportVerification(string $platform, string $platformServerId, int $cooldownSeconds): bool
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT 1 FROM servers
+             WHERE platform = :platform
+               AND platform_server_id = :platform_server_id
+               AND report_verify_sent_at IS NOT NULL
+               AND report_verify_sent_at > now() - make_interval(secs => :seconds)',
+        );
+        $statement->bindValue('platform', $platform);
+        $statement->bindValue('platform_server_id', $platformServerId);
+        $statement->bindValue('seconds', $cooldownSeconds, PDO::PARAM_INT);
+        $statement->execute();
+
+        return $statement->fetchColumn() !== false;
     }
 
     /** Records that the weekly email summary was just sent for this server. */
@@ -256,7 +381,7 @@ final class ServerRepository
     }
 
     /**
-     * Active servers subscribed to weekly email summaries that are due to receive one.
+     * Active servers with a VERIFIED weekly email summary address that are due to receive one.
      *
      * @return list<array{platform: string, platformServerId: string, name: string, email: string, language: string}>
      */
@@ -268,7 +393,9 @@ final class ServerRepository
         $statement = $this->pdo->prepare(
             "SELECT platform, platform_server_id, name, report_email, CAST(report_language AS TEXT) AS report_language
              FROM servers
-             WHERE status = 'active' AND report_email IS NOT NULL$dueClause
+             WHERE status = 'active'
+               AND report_email IS NOT NULL
+               AND report_email_verified_at IS NOT NULL$dueClause
              ORDER BY id",
         );
 
@@ -288,6 +415,31 @@ final class ServerRepository
             ],
             $statement->fetchAll(PDO::FETCH_ASSOC),
         );
+    }
+
+    /**
+     * Screenshot paths of bug reports belonging to removed servers that deleteRemovedFor() is about to delete,
+     * so bin/cleanup.php can unlink their files after the transaction commits.
+     *
+     * @return list<string>
+     */
+    public function findScreenshotPathsForRemovedServers(int $days): array
+    {
+        $statement = $this->pdo->prepare(
+            "SELECT b.screenshot_path
+             FROM bug_reports b
+             JOIN servers s ON s.id = b.server_id
+             WHERE s.status = 'removed'
+               AND s.updated_at < now() - make_interval(days => :days)
+               AND b.screenshot_path IS NOT NULL",
+        );
+        $statement->bindValue('days', $days, PDO::PARAM_INT);
+        $statement->execute();
+
+        return array_values(array_filter(
+            $statement->fetchAll(PDO::FETCH_COLUMN),
+            static fn(mixed $path): bool => is_string($path) && $path !== '',
+        ));
     }
 
     /**

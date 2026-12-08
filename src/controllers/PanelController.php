@@ -689,7 +689,7 @@ final class PanelController extends AbstractPanelController
     /**
      * Weekly email summary settings for the chosen server, or null when the database does not answer.
      *
-     * @return array{email: ?string, language: string, sentAt: ?string}|null
+     * @return array{email: ?string, language: string, sentAt: ?string, verifiedAt: ?string}|null
      */
     private function reportSettings(string $platform, string $serverId): ?array
     {

@@ -9,6 +9,7 @@ use App\Database;
 use App\Lang;
 use App\Mail\SmtpClient;
 use App\Moderation\MessageClassifier;
+use App\Repository\ServerRepository;
 use App\Repository\ServiceStatusRepository;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -51,6 +52,33 @@ final class DefaultController extends AppController
     public function terms(): void
     {
         $this->renderLegal('terms', 'legal.terms', 'legal.terms_description');
+    }
+
+    /** Confirms ownership of a weekly-report recipient address from the single-use verification link. */
+    public function verifyReportEmail(): void
+    {
+        header('Cache-Control: no-store');
+
+        $token = is_string($_GET['token'] ?? null) ? trim($_GET['token']) : '';
+        $verified = null;
+
+        if (preg_match('/^[0-9a-f]{64}$/', $token) === 1) {
+            try {
+                $verified = (new ServerRepository((new Database())->connect()))
+                    ->verifyReportEmailByTokenHash(hash('sha256', $token));
+            } catch (RuntimeException $exception) {
+                error_log('Could not verify weekly report email: ' . strtok($exception->getMessage(), "\n"));
+            }
+        }
+
+        if ($verified === null) {
+            http_response_code(400);
+        }
+
+        $this->render('report-verify', [
+            'pageTitle' => $this->lang()->text('report.verify_page.title'),
+            'verified' => $verified,
+        ]);
     }
 
     public function help(): void

@@ -61,4 +61,20 @@ final class WeeklyReportTest extends TestCase
         $this->assertSame(false, str_contains($email['text'], '#StreamerOne'));
         $this->assertSame(true, str_contains($email['html'], 'lang="pl"'));
     }
+
+    public function testVerificationEmailUsesNeutralSubjectAndIncludesTokenLink(): void
+    {
+        $tokenEn = str_repeat('a', 64);
+        $en = WeeklyReport::renderVerification('en', 'https://chatwarden.example/', $tokenEn, 'ChatWarden');
+        $this->assertSame('[ChatWarden] Confirm your email for weekly summaries', $en['subject']);
+        $this->assertSame(true, str_contains($en['text'], 'https://chatwarden.example/report/verify?token=' . $tokenEn));
+        $this->assertSame(true, str_contains($en['html'], 'https://chatwarden.example/report/verify?token=' . $tokenEn));
+        $this->assertSame(true, str_contains($en['html'], 'lang="en"'));
+
+        $tokenPl = str_repeat('b', 64);
+        $pl = WeeklyReport::renderVerification('pl', 'https://chatwarden.example', $tokenPl, 'ChatWarden');
+        $this->assertSame('[ChatWarden] Potwierdź adres e-mail do cotygodniowych podsumowań', $pl['subject']);
+        $this->assertSame(true, str_contains($pl['text'], 'https://chatwarden.example/report/verify?token=' . $tokenPl));
+        $this->assertSame(true, str_contains($pl['html'], 'lang="pl"'));
+    }
 }

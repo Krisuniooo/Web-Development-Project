@@ -26,8 +26,9 @@ final class ChannelController extends AbstractPanelController
     private const EXEMPTIONS_URL = '/app/channels#exemptions';
     private const REPORT_URL = '/app';
     private const REPORT_OPEN_URL = '/app?report=1';
-    // minimum seconds between manual "Send test summary now" triggers per session
-    private const REPORT_COOLDOWN_SECONDS = 60;
+    // database-backed per-server cooldowns (cannot be bypassed by starting a new browser session)
+    private const REPORT_COOLDOWN_SECONDS = 300;
+    private const REPORT_VERIFY_COOLDOWN_SECONDS = 300;
 
     public function setLanguage(): void
     {
@@ -389,7 +390,10 @@ final class ChannelController extends AbstractPanelController
         $this->redirect(self::safeLogsBack($_POST['back'] ?? null));
     }
 
-    /** Saves or clears the weekly moderation summary email settings for the managed server. */
+    /**
+     * Saves or clears weekly moderation summary email settings for the managed server.
+     * Any new or changed address must be confirmed via a single-use verification link before reports can be sent.
+     */
     public function saveReportSettings(): void
     {
         [$user, $managedServer] = $this->requireForm();
@@ -405,40 +409,92 @@ final class ChannelController extends AbstractPanelController
             $this->redirect(self::REPORT_OPEN_URL);
         }
 
-        $isSaved = false;
-
         try {
-            $isSaved = (new ServerRepository($this->database()))->saveReportSettings(
-                $user['platform'],
-                $managedServer['id'],
-                $email,
-                $language,
-            );
+            $pdo = $this->database();
+            $servers = new ServerRepository($pdo);
+
+            if ($email === null) {
+                $isSaved = $servers->clearReportSettings($user['platform'], $managedServer['id'], $language);
+                $_SESSION['notice'] = $isSaved
+                    ? ['text' => 'report.disabled', 'isError' => false]
+                    : ['text' => 'report.save_error', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
+            $existing = $servers->findReportSettings($user['platform'], $managedServer['id']);
+
+            if ($existing === null) {
+                $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
+            // Keeping the same already-verified email only updates the preferred language
+            if (
+                $existing['email'] !== null
+                && strcasecmp($existing['email'], $email) === 0
+                && $existing['verifiedAt'] !== null
+            ) {
+                $isSaved = $servers->updateReportLanguage($user['platform'], $managedServer['id'], $language);
+                $_SESSION['notice'] = $isSaved
+                    ? ['text' => 'report.saved', 'isError' => false]
+                    : ['text' => 'report.save_error', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
+            if (!SmtpClient::isConfigured()) {
+                $isSaved = $servers->savePendingReportEmail($user['platform'], $managedServer['id'], $email, $language, null);
+                $_SESSION['notice'] = $isSaved
+                    ? ['text' => 'report.pending_no_smtp', 'isError' => false]
+                    : ['text' => 'report.save_error', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
+            if ($servers->hasRecentReportVerification($user['platform'], $managedServer['id'], self::REPORT_VERIFY_COOLDOWN_SECONDS)) {
+                $_SESSION['notice'] = ['text' => 'report.verify_rate_limited', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
+            $token = bin2hex(random_bytes(32));
+            $tokenHash = hash('sha256', $token);
+            $mail = WeeklyReport::renderVerification($language, (string) getenv('APP_URL'), $token);
+
+            $pdo->beginTransaction();
+
+            try {
+                $saved = $servers->savePendingReportEmail($user['platform'], $managedServer['id'], $email, $language, $tokenHash);
+
+                if (!$saved) {
+                    $pdo->rollBack();
+                    $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
+                    $this->redirect(self::REPORT_URL);
+                }
+
+                SmtpClient::fromEnvironment()->send($email, $mail['subject'], $mail['text'], $mail['html']);
+                $pdo->commit();
+            } catch (RuntimeException $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+
+                throw $error;
+            }
+
+            $_SESSION['notice'] = ['text' => 'report.verify_sent', 'isError' => false];
         } catch (RuntimeException $exception) {
             error_log('Panel could not save weekly report settings: ' . strtok($exception->getMessage(), "\n"));
+            $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
         }
-
-        $_SESSION['notice'] = $isSaved
-            ? ['text' => $email === null ? 'report.disabled' : 'report.saved', 'isError' => false]
-            : ['text' => 'report.save_error', 'isError' => true];
 
         $this->redirect(self::REPORT_URL);
     }
 
-    /** Sends an immediate 7-day test summary email to the server's saved address (rate-limited per session). */
+    /** Sends an immediate 7-day test summary to the server's VERIFIED address (rate-limited per server in PostgreSQL). */
     public function sendReportNow(): void
     {
         [$user, $managedServer] = $this->requireForm();
 
         if (!SmtpClient::isConfigured()) {
             $_SESSION['notice'] = ['text' => 'report.not_configured', 'isError' => true];
-            $this->redirect(self::REPORT_URL);
-        }
-
-        $lastSent = $_SESSION['lastManualReportAt'] ?? null;
-
-        if (is_int($lastSent) && $lastSent > time() - self::REPORT_COOLDOWN_SECONDS) {
-            $_SESSION['notice'] = ['text' => 'report.send_rate_limited', 'isError' => true];
             $this->redirect(self::REPORT_URL);
         }
 
@@ -452,11 +508,20 @@ final class ChannelController extends AbstractPanelController
                 $this->redirect(self::REPORT_URL);
             }
 
+            if ($settings['verifiedAt'] === null) {
+                $_SESSION['notice'] = ['text' => 'report.send_unverified', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
+            if ($servers->hasRecentReportSent($user['platform'], $managedServer['id'], self::REPORT_COOLDOWN_SECONDS)) {
+                $_SESSION['notice'] = ['text' => 'report.send_rate_limited', 'isError' => true];
+                $this->redirect(self::REPORT_URL);
+            }
+
             $stats = WeeklyReport::collect($pdo, $user['platform'], $managedServer['id'], $managedServer['name']);
             $email = WeeklyReport::render($stats, $settings['language'], (string) getenv('APP_URL'));
             SmtpClient::fromEnvironment()->send($settings['email'], $email['subject'], $email['text'], $email['html']);
             $servers->markReportSent($user['platform'], $managedServer['id']);
-            $_SESSION['lastManualReportAt'] = time();
             $_SESSION['notice'] = ['text' => 'report.sent', 'isError' => false];
         } catch (RuntimeException $exception) {
             error_log('Panel could not send weekly report email: ' . strtok($exception->getMessage(), "\n"));
