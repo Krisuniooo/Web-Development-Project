@@ -695,6 +695,124 @@ try {
             await ctx.close();
         }
     });
+
+    await test("Standalone /admin enforces 403 for regular users, authenticates via admin_users, reviews bugs and flagged logs, fits 320 px, and logs out", async () => {
+        const userCtx = await browser.newContext({ viewport: DESKTOP, locale: "en-US" });
+        const adminCtx = await browser.newContext({ viewport: DESKTOP, locale: "en-US" });
+        const userPage = await userCtx.newPage();
+        const adminPage = await adminCtx.newPage();
+
+        try {
+            // 1. Unauthenticated guest visiting /admin is redirected to /admin/login
+            const guestAdminRes = await fetch(`${BASE_URL}/admin`, { redirect: "manual" });
+            assert.equal(guestAdminRes.status, 303);
+            assert.equal(guestAdminRes.headers.get("location"), "/admin/login");
+
+            // 2. Logged-in Discord/Twitch USER gets strict 403 Forbidden on all /admin* routes
+            await userPage.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });
+            await Promise.all([userPage.waitForURL("**/app/servers"), userPage.click('a[href="/auth/discord"]')]);
+            const userAdminRes = await userPage.goto(`${BASE_URL}/admin`, { waitUntil: "domcontentloaded" });
+            assert.equal(userAdminRes.status(), 403);
+            const userShotRes = await userPage.request.get(`${BASE_URL}/admin/bugs/1/screenshot`);
+            assert.equal(userShotRes.status(), 403);
+            const userDelRes = await userPage.request.post(`${BASE_URL}/admin/bugs/delete`, {
+                headers: { "Sec-Fetch-Site": "same-origin" },
+                form: { id: "1", csrf: "invalid" },
+            });
+            assert.equal(userDelRes.status(), 403);
+
+            // 3. Standalone /admin/login rejects wrong password with a generic error and fits 320 px
+            await assertNoOverflow(adminPage, "/admin/login", "admin EN /admin/login");
+            await adminPage.setViewportSize(DESKTOP);
+            await adminPage.fill("#admin-username", "admin");
+            await adminPage.fill("#admin-password", "WrongPassword!");
+            await Promise.all([
+                adminPage.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                adminPage.click(".admin-submit"),
+            ]);
+            assert.equal(new URL(adminPage.url()).pathname, "/admin/login");
+            assert.ok((await adminPage.locator(".login-error").textContent()).includes("Invalid username or password"));
+
+            // 4. Valid standalone DB credentials log in to /admin
+            await adminPage.fill("#admin-username", "admin");
+            await adminPage.fill("#admin-password", "TestAdmin123!");
+            await Promise.all([
+                adminPage.waitForURL("**/admin"),
+                adminPage.click(".admin-submit"),
+            ]);
+            assert.ok((await adminPage.locator(".admin-account--name").textContent()).includes("admin"));
+
+            // Bug reports tab shows the report submitted in Test 16 via bug_report_overview SQL view
+            const card = adminPage.locator('.admin-card:has-text("Bot missed edited spam")');
+            assert.equal(await card.count(), 1);
+            const shotSrc = await card.locator(".admin-shot--img").getAttribute("src");
+            assert.ok(/^\/admin\/bugs\/\d+\/screenshot$/.test(shotSrc || ""), `unexpected screenshot URL: ${shotSrc}`);
+
+            const shotRes = await adminPage.request.get(`${BASE_URL}${shotSrc}`);
+            assert.equal(shotRes.status(), 200);
+            assert.equal(shotRes.headers()["content-type"], "image/png");
+            assert.equal(shotRes.headers()["x-content-type-options"], "nosniff");
+
+            const anonShotRes = await fetch(`${BASE_URL}${shotSrc}`, { redirect: "manual" });
+            assert.equal(anonShotRes.status, 303);
+            assert.equal(anonShotRes.headers.get("location"), "/admin/login");
+
+            // 0 px horizontal overflow at 320 px on both /admin tabs (EN & PL)
+            await assertNoOverflow(adminPage, null, "admin EN /admin?tab=bugs");
+            await assertNoOverflow(adminPage, "/admin?tab=flagged", "admin EN /admin?tab=flagged");
+            await Promise.all([
+                adminPage.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                adminPage.click('.available-language[value="pl"]'),
+            ]);
+            await assertNoOverflow(adminPage, null, "admin PL /admin?tab=flagged");
+            await assertNoOverflow(adminPage, "/admin?tab=bugs", "admin PL /admin?tab=bugs");
+            await Promise.all([
+                adminPage.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                adminPage.click('.available-language[value="en"]'),
+            ]);
+            await adminPage.setViewportSize(DESKTOP);
+
+            // Flagged decisions tab shows the wrong decision marked in Test 9 via wrong_decision_events SQL view
+            await adminPage.goto(`${BASE_URL}/admin?tab=flagged`, { waitUntil: "domcontentloaded" });
+            assert.ok((await adminPage.locator(".admin-flagged--item").first().textContent()).includes("this boss killed me again"));
+            await adminPage.goto(`${BASE_URL}/admin?tab=flagged&category=harassment`, { waitUntil: "domcontentloaded" });
+            assert.equal(await adminPage.locator(".admin-flagged--item").count(), 1);
+
+            // Resolve and delete the bug report -> DB row + stored screenshot removed (404)
+            await adminPage.goto(`${BASE_URL}/admin?tab=bugs`, { waitUntil: "domcontentloaded" });
+            const bugCard = adminPage.locator('.admin-card:has-text("Bot missed edited spam")');
+            await Promise.all([
+                adminPage.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                bugCard.locator(".admin-btn.is-status").click(),
+            ]);
+            assert.ok((await adminPage.locator(".admin-notice").textContent()).includes("resolved"));
+
+            await adminPage.goto(`${BASE_URL}/admin?tab=bugs&status=resolved`, { waitUntil: "domcontentloaded" });
+            const resolvedCard = adminPage.locator('.admin-card:has-text("Bot missed edited spam")');
+            assert.equal(await resolvedCard.count(), 1);
+
+            await Promise.all([
+                adminPage.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                resolvedCard.locator(".admin-btn.is-delete").click(),
+            ]);
+            assert.ok((await adminPage.locator(".admin-notice").textContent()).includes("deleted"));
+            assert.equal(await adminPage.locator('.admin-card:has-text("Bot missed edited spam")').count(), 0);
+
+            const goneRes = await adminPage.request.get(`${BASE_URL}${shotSrc}`);
+            assert.equal(goneRes.status(), 404);
+
+            // 5. Logout destroys the admin session and blocks /admin again
+            await Promise.all([
+                adminPage.waitForURL("**/admin/login"),
+                adminPage.click(".admin-logout"),
+            ]);
+            await adminPage.goto(`${BASE_URL}/admin`, { waitUntil: "domcontentloaded" });
+            assert.equal(new URL(adminPage.url()).pathname, "/admin/login");
+        } finally {
+            await userCtx.close();
+            await adminCtx.close();
+        }
+    });
 } finally {
     await setFakeState({ discordMode: "ok", twitchMode: "ok", twitchAddModStatus: 204 }).catch(() => {});
     await browser.close();
