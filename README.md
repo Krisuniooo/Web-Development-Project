@@ -11,11 +11,32 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
 - **Wyjątki:** na Discordzie pomijanie właściciela, administratorów (domyślnie włączone) oraz wybranych ról; na Twitchu automatyczne pomijanie właściciela kanału i moderatorów po odznakach czatu.
 - **Odporność i wydajność botów:** sprawiedliwa kolejka round-robin per kanał, 512-elementowy cache LRU wyników w RAM (klucze SHA-256 bez przechowywania tekstu czystych wiadomości), limit czasu oczekiwania 15 s, nieblokujące ponowienia HTTP 429 (`Retry-After` / `Ratelimit-Reset`), rozgrzewanie modeli przy starcie oraz wznawianie sesji Discord Gateway (`OP 6 RESUME`) z pomijaniem wiadomości starszych niż 15 s.
 - **Panel WWW:**
-  - **Przegląd:** status bota i modeli (w tym wykrywanie brakujących uprawnień na Discordzie oraz `/mod` na Twitchu), liczniki dla 7/30 dni, dzienny wykres słupkowy (zablokowane + oznaczone), trójkąt radarowy kategorii oraz ranking najczęstszych naruszeń.
-  - **Kanały:** do 2 kanałów na serwer Discorda (lub czat kanału na Twitchu), wybór języka i modelu na karcie kanału, pauzowanie/odłączanie, ostrzeżenie gdy bot jest offline lub brakuje mu uprawnień oraz karta wyjątków ról.
-  - **Limity:** reguły kategorii, eskalacja, okno zliczania, czas wyciszenia oraz testowanie dowolnej wiadomości na żywo bez wysyłania jej na czat.
+  - **Przegląd:** status bota i modeli (w tym wykrywanie brakujących uprawnień na Discordzie oraz `/mod` na Twitchu), liczniki dla 7/30 dni, dzienny wykres słupkowy (zablokowane + oznaczone), trójkąt radarowy kategorii, ranking najczęstszych naruszeń oraz okno **Raport e-mail** do konfiguracji i testowej wysyłki cotygodniowych podsumowań przez SMTP / Mailpit.
+  - **Kanały:** do 2 kanałów na serwer Discorda (lub czat kanału na Twitchu), wybór języka i modelu na karcie kanału, pauzowanie/odłączanie, ostrzeżenie gdy bot jest offline lub brakuje mu uprawnień oraz karta wyjątków (przełącznik administratorów + role).
+  - **Limity:** reguły kategorii, sekcja powtórek i wyciszenia (eskalacja, okno zliczania, czas wyciszenia) oraz okno **Sprawdź wiadomość** do testowania dowolnego tekstu na żywo bez wysyłania go na czat.
   - **Logi:** filtrowanie po kanale, kategorii, akcji i błędnych decyzjach, paginacja, permalinki zdarzeń oraz przycisk **Oznacz jako błędną decyzję** (wyłącza pomyłkę z eskalacji i rankingu).
-- **Strony publiczne:** strona główna, `/help` (poradnik PL/EN), `/status` (żywy stan bazy, botów i modeli), `/privacy` i `/terms`.
+- **Strony publiczne:** strona główna, `/help` (poradnik PL/EN), `/status` (żywy stan bazy, SMTP, botów i modeli), `/privacy` i `/terms`.
+
+## Architektura
+
+```mermaid
+flowchart LR
+    Browser["Przeglądarka (Panel PL/EN)"] --> Nginx["server (Nginx + CSP)"]
+    Nginx --> PHP["php (PHP-FPM 8.3 MVC)"]
+    PHP --> DB[("db (PostgreSQL 18)")]
+    PHP -->|test wiadomości| Basal["basal-mini / basal-pico (GGUF)"]
+    PHP -->|raport testowy| Mail["mailpit / SMTP"]
+
+    Discord["Discord Gateway (WS)"] <--> DBot["discord-bot"]
+    Twitch["Twitch EventSub (WS)"] <--> TBot["twitch-bot"]
+    DBot --> Basal
+    TBot --> Basal
+    DBot --> DB
+    TBot --> DB
+
+    Cron["cron (03:15 czyszczenie · pn 08:00 raporty)"] --> DB
+    Cron --> Mail
+```
 
 ## Uruchomienie
 
@@ -92,7 +113,7 @@ Po zmianie `nginx.conf` albo `app.ini` przebuduj kontenery: `docker compose up -
 
 ### Diagnostyka konfiguracji i usług
 ```shell
-# pełne sprawdzenie: .env, Postgres, migracje, modele, Discord API i stan botów
+# pełne sprawdzenie: .env, Postgres, migracje, SMTP / Mailpit, modele, Discord API i stan botów
 docker compose exec -T php php bin/doctor.php
 # tylko statyczna walidacja .env (bez sieci i bazy)
 docker compose exec -T php php bin/doctor.php --offline
@@ -102,7 +123,7 @@ docker compose exec -T php php bin/doctor.php --offline
 ```shell
 docker compose exec -T php php bin/migrate.php
 ```
-Nowe migracje dodaje się jako kolejne pliki `database/migrations/0009_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji.
+Nowe migracje dodaje się jako kolejne pliki `database/migrations/0010_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji.
 
 ### Sprawdzenie jednej wiadomości i pomiar modeli
 ```shell
