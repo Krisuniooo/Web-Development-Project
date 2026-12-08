@@ -418,6 +418,7 @@ return [
     "bugs.error.upload_failed" => "Nie udało się przesłać zrzutu ekranu. Spróbuj ponownie.",
     "bugs.error.save" => "Nie udało się zapisać zgłoszenia błędu. Spróbuj ponownie.",
 
+    "admin.badge" => "ADMIN",
     "admin.title" => "Panel administracyjny",
     "admin.lead" => "Niezależny widok przeglądu zgłoszeń błędów oraz błędnych decyzji modeli.",
     "admin.login.title" => "Logowanie administratora",
@@ -443,6 +444,10 @@ return [
     "admin.bugs.resolve" => "Oznacz jako rozwiązane",
     "admin.bugs.reopen" => "Otwórz ponownie",
     "admin.bugs.delete" => "Usuń",
+    "admin.bugs.confirm_delete" => "Usunąć zgłoszenie i zrzut ekranu?",
+    "admin.bugs.confirm_delete_yes" => "Tak, usuń",
+    "admin.bugs.confirm_delete_cancel" => "Anuluj",
+    "admin.list.truncated" => "Wyświetlono %d najnowszych wpisów z %d.",
     "admin.bugs.empty" => "Nie przesłano jeszcze żadnych zgłoszeń błędów.",
     "admin.bugs.empty_filter" => "Brak zgłoszeń o wybranym statusie.",
     "admin.bugs.load_error" => "Nie udało się wczytać zgłoszeń. Odśwież stronę.",

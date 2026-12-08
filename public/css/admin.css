@@ -306,6 +306,9 @@
 .admin-card.is-resolved {
   opacity: 0.84;
 }
+.admin-card.is-confirming {
+  border-color: var(--color-danger);
+}
 
 .admin-card--head {
   display: flex;
@@ -374,7 +377,14 @@
 .admin-card--actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
+}
+
+.admin-confirm--text {
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
 }
 
 .admin-btn {
@@ -389,8 +399,9 @@
   font: inherit;
   font-size: var(--font-size-xs);
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
 }
 .admin-btn.is-status:hover {
   border-color: var(--color-accent);
@@ -399,6 +410,20 @@
 .admin-btn.is-delete:hover {
   border-color: var(--color-danger);
   color: var(--color-danger);
+}
+.admin-btn.is-delete-confirm {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: #fff;
+}
+.admin-btn.is-delete-confirm:hover {
+  opacity: 0.9;
+}
+
+.admin-truncated {
+  margin: var(--space-2) 0 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-sm);
 }
 
 .admin-card--body {

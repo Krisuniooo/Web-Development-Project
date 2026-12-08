@@ -10,7 +10,7 @@ $stylesheets[] = '/css/admin.css';
                 <img src="/assets/icons/logo.svg" alt="" class="login-brand--logo" width="56" height="28" />
                 <span class="login-brand--name"><?= $t('app.name') ?></span>
             </a>
-            <span class="admin-badge">ADMIN</span>
+            <span class="admin-badge"><?= $t('admin.badge') ?></span>
         </div>
         <h1 class="login-title"><?= $t('admin.login.title') ?></h1>
         <p class="login-description"><?= $t('admin.login.description') ?></p>
@@ -40,7 +40,7 @@ $stylesheets[] = '/css/admin.css';
                     class="admin-input"
                     required
                     autocomplete="current-password"
-                    maxlength="128"
+                    maxlength="<?= \App\Service\AdminAuth::maxPasswordBytes() ?>"
                 />
             </div>
             <button type="submit" class="admin-submit">

@@ -418,6 +418,7 @@ return [
     "bugs.error.upload_failed" => "Could not upload the screenshot. Try again.",
     "bugs.error.save" => "Could not save the bug report. Try again.",
 
+    "admin.badge" => "ADMIN",
     "admin.title" => "Admin review console",
     "admin.lead" => "Standalone administration panel for bug reports and moderation feedback.",
     "admin.login.title" => "Admin sign in",
@@ -443,6 +444,10 @@ return [
     "admin.bugs.resolve" => "Mark resolved",
     "admin.bugs.reopen" => "Reopen",
     "admin.bugs.delete" => "Delete",
+    "admin.bugs.confirm_delete" => "Delete report and screenshot?",
+    "admin.bugs.confirm_delete_yes" => "Yes, delete",
+    "admin.bugs.confirm_delete_cancel" => "Cancel",
+    "admin.list.truncated" => "Showing the %d newest items out of %d.",
     "admin.bugs.empty" => "No bug reports have been submitted yet.",
     "admin.bugs.empty_filter" => "No bug reports match the selected status.",
     "admin.bugs.load_error" => "Could not load bug reports. Refresh the page.",

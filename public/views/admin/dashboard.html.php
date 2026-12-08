@@ -3,6 +3,9 @@ $stylesheets[] = '/css/admin.css';
 $scripts[] = '/js/panel/local-time.js';
 $activeStatus = is_string($statusFilter ?? null) ? $statusFilter : '';
 $activeCategory = is_string($categoryFilter ?? null) ? $categoryFilter : '';
+$confirmId = is_int($confirmDeleteId ?? null) ? $confirmDeleteId : null;
+$statusQuery = $activeStatus !== '' ? '&status=' . urlencode($activeStatus) : '';
+$totalMatchingBugs = $activeStatus !== '' ? (int) ($bugCounts[$activeStatus] ?? 0) : (int) ($bugCounts['all'] ?? 0);
 ?>
 
 <div class="admin-shell">
@@ -12,7 +15,7 @@ $activeCategory = is_string($categoryFilter ?? null) ? $categoryFilter : '';
                 <img src="/assets/icons/logo.svg" alt="" width="44" height="22" />
                 <span class="admin-brand--name"><?= $t('app.name') ?></span>
             </a>
-            <span class="admin-badge">ADMIN</span>
+            <span class="admin-badge"><?= $t('admin.badge') ?></span>
         </div>
         <div class="admin-header--controls">
             <span class="admin-account--name">
@@ -82,11 +85,12 @@ $activeCategory = is_string($categoryFilter ?? null) ? $categoryFilter : '';
                         <?php
                         $reportId = $report->getId();
                         $isResolved = $report->isResolved();
+                        $isConfirming = $confirmId === $reportId;
                         $createdAt = $report->getCreatedAt()?->setTimezone(new DateTimeZone('UTC'));
                         $hasShot = $report->getScreenshotPath() !== null;
                         $platformName = ucfirst((string) ($report->getPlatform() ?? ''));
                         ?>
-                        <li class="admin-card<?= $isResolved ? ' is-resolved' : '' ?>">
+                        <li class="admin-card<?= $isResolved ? ' is-resolved' : '' ?><?= $isConfirming ? ' is-confirming' : '' ?>">
                             <div class="admin-card--head">
                                 <div class="admin-card--title-group">
                                     <div class="admin-card--title-row">
@@ -104,25 +108,39 @@ $activeCategory = is_string($categoryFilter ?? null) ? $categoryFilter : '';
                                     </p>
                                 </div>
                                 <div class="admin-card--actions">
-                                    <form method="post" action="/admin/bugs/status" class="admin-inline-form">
-                                        <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
-                                        <input type="hidden" name="id" value="<?= $reportId ?>" />
-                                        <input type="hidden" name="status" value="<?= $isResolved ? 'open' : 'resolved' ?>" />
-                                        <input type="hidden" name="filter" value="<?= $e($activeStatus) ?>" />
-                                        <button type="submit" class="admin-btn is-status">
-                                            <i class="fa-solid <?= $isResolved ? 'fa-rotate-left' : 'fa-check' ?>" aria-hidden="true"></i>
-                                            <?= $t($isResolved ? 'admin.bugs.reopen' : 'admin.bugs.resolve') ?>
-                                        </button>
-                                    </form>
-                                    <form method="post" action="/admin/bugs/delete" class="admin-inline-form">
-                                        <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
-                                        <input type="hidden" name="id" value="<?= $reportId ?>" />
-                                        <input type="hidden" name="filter" value="<?= $e($activeStatus) ?>" />
-                                        <button type="submit" class="admin-btn is-delete">
+                                    <?php if ($isConfirming): ?>
+                                        <span class="admin-confirm--text"><?= $t('admin.bugs.confirm_delete') ?></span>
+                                        <a href="/admin?tab=bugs<?= $e($statusQuery) ?>" class="admin-btn">
+                                            <?= $t('admin.bugs.confirm_delete_cancel') ?>
+                                        </a>
+                                        <form method="post" action="/admin/bugs/delete" class="admin-inline-form">
+                                            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
+                                            <input type="hidden" name="id" value="<?= $reportId ?>" />
+                                            <input type="hidden" name="filter" value="<?= $e($activeStatus) ?>" />
+                                            <button type="submit" class="admin-btn is-delete-confirm">
+                                                <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                                                <?= $t('admin.bugs.confirm_delete_yes') ?>
+                                            </button>
+                                        </form>
+                                    <?php else: ?>
+                                        <form method="post" action="/admin/bugs/status" class="admin-inline-form">
+                                            <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
+                                            <input type="hidden" name="id" value="<?= $reportId ?>" />
+                                            <input type="hidden" name="status" value="<?= $isResolved ? 'open' : 'resolved' ?>" />
+                                            <input type="hidden" name="filter" value="<?= $e($activeStatus) ?>" />
+                                            <button type="submit" class="admin-btn is-status">
+                                                <i class="fa-solid <?= $isResolved ? 'fa-rotate-left' : 'fa-check' ?>" aria-hidden="true"></i>
+                                                <?= $t($isResolved ? 'admin.bugs.reopen' : 'admin.bugs.resolve') ?>
+                                            </button>
+                                        </form>
+                                        <a
+                                            href="/admin?tab=bugs<?= $e($statusQuery) ?>&amp;confirm_delete=<?= $reportId ?>"
+                                            class="admin-btn is-delete"
+                                        >
                                             <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
                                             <?= $t('admin.bugs.delete') ?>
-                                        </button>
-                                    </form>
+                                        </a>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                             <div class="admin-card--body">
@@ -147,6 +165,9 @@ $activeCategory = is_string($categoryFilter ?? null) ? $categoryFilter : '';
                         </li>
                     <?php endforeach; ?>
                 </ul>
+                <?php if (count($bugReports) < $totalMatchingBugs): ?>
+                    <p class="admin-truncated"><?= sprintf($t('admin.list.truncated'), count($bugReports), $totalMatchingBugs) ?></p>
+                <?php endif; ?>
             <?php endif; ?>
         <?php else: ?>
             <nav class="admin-filters" aria-label="<?= $t('admin.flagged.filter_label') ?>">
@@ -205,6 +226,9 @@ $activeCategory = is_string($categoryFilter ?? null) ? $categoryFilter : '';
                         </li>
                     <?php endforeach; ?>
                 </ul>
+                <?php if (count($flaggedEvents) < (int) $filteredFlaggedCount): ?>
+                    <p class="admin-truncated"><?= sprintf($t('admin.list.truncated'), count($flaggedEvents), (int) $filteredFlaggedCount) ?></p>
+                <?php endif; ?>
             <?php endif; ?>
         <?php endif; ?>
     </main>

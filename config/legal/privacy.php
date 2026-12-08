@@ -18,7 +18,7 @@ return [
         [
             'heading' => 'Osoby, które logują się do panelu',
             'blocks' => [
-                'Logowanie odbywa się przez Discorda albo Twitcha. Nie mamy własnych kont ani haseł. Po zalogowaniu wybrana platforma przekazuje nam:',
+                'Logowanie do panelu użytkownika (/app) odbywa się przez Discorda albo Twitcha — nie prowadzimy dla użytkowników własnych kont ani haseł. Osobne konta z hashowanym hasłem w bazie danych posiadają wyłącznie administratorzy aplikacji korzystający z panelu /admin. Po zalogowaniu do /app wybrana platforma przekazuje nam:',
                 [
                     'identyfikator, nazwę i adres awatara Twojego konta,',
                     'listę serwerów Discorda albo kanałów Twitcha, którymi możesz zarządzać, z ich nazwami i ikonami.',
@@ -39,7 +39,7 @@ return [
                     'kanał, identyfikator wiadomości i czas,',
                     'złamaną zasadę, ocenę modelu i wykonaną akcję, a gdy akcja się nie udała, przyczynę podaną przez platformę.',
                 ],
-                'Zdarzenia widzą w panelu osoby, które mogą zarządzać danym serwerem albo kanałem. Na Discordzie przy autorach, którzy najczęściej łamią zasady, panel pokazuje ich awatar, pobierany na bieżąco z Discorda i niezapisywany w bazie danych.',
+                'Zdarzenia widzą w panelu osoby, które mogą zarządzać danym serwerem albo kanałem. Jeśli moderator serwera oznaczy konkretne zdarzenie jako błędną decyzję modelu, to zdarzenie (w tym treść wiadomości i nazwę autora przez maksymalnie 30 dni, zanim zostaną automatycznie usunięte) widzą również administratorzy {app} w panelu /admin w celu diagnozy i poprawy jakości modeli moderacji. Na Discordzie przy autorach, którzy najczęściej łamią zasady, panel pokazuje ich awatar, pobierany na bieżąco z Discorda i niezapisywany w bazie danych.',
                 'Model ocenia wiadomości automatycznie i może się mylić. Jeśli Twoja wiadomość została usunięta niesłusznie, zgłoś to osobom zarządzającym serwerem lub kanałem albo napisz do nas.',
             ],
         ],
@@ -50,12 +50,19 @@ return [
             ],
         ],
         [
+            'heading' => 'Zgłoszenia błędów',
+            'blocks' => [
+                'Gdy osoba zarządzająca serwerem lub kanałem wyśle zgłoszenie błędu przez okno „Zgłoś błąd” w panelu, zapisujemy powiązanie z serwerem, identyfikator i nazwę zgłaszającego na platformie, tytuł, opis problemu oraz opcjonalnie przesłany zrzut ekranu (zapisywany prywatnie poza katalogiem publicznym, z losową nazwą pliku).',
+                'Zgłoszenia błędów i dołączone do nich zrzuty ekranu widzą wyłącznie administratorzy {app} w panelu /admin. Przechowujemy je do momentu rozwiązania i usunięcia przez administratora albo do automatycznego usunięcia serwera po 30 dniach od usunięcia bota; można też wcześniej poprosić o ich usunięcie, pisząc na {contact}.',
+            ],
+        ],
+        [
             'heading' => 'Jak długo przechowujemy dane',
             'blocks' => [
                 [
                     'Dane konta w panelu i token sesji Twitcha: do wylogowania albo wygaśnięcia sesji.',
                     'Treść i autor wiadomości w zdarzeniu: 30 dni. Potem je usuwamy, a reszta zdarzenia, czyli zasada, akcja, ocena i czas, zostaje do statystyk.',
-                    'Serwer lub kanał razem z jego ustawieniami, zdarzeniami i licznikami: do 30 dni po usunięciu bota.',
+                    'Serwer lub kanał razem z jego ustawieniami, zdarzeniami, licznikami i zgłoszeniami błędów: do 30 dni po usunięciu bota (zgłoszenia błędów wraz ze zrzutem ekranu usuwamy też wcześniej po ich rozpatrzeniu przez administratora).',
                     'Logi techniczne serwera z adresem IP, czasem i adresem zapytania: tylko tak długo, jak to potrzebne do usuwania błędów i ochrony przed nadużyciami.',
                 ],
             ],
@@ -116,7 +123,7 @@ return [
         [
             'heading' => 'People who log in to the panel',
             'blocks' => [
-                'You log in through Discord or Twitch. We have no accounts or passwords of our own. After you log in, the platform gives us:',
+                'Logging in to the user panel (/app) works through Discord or Twitch — we do not keep accounts or passwords for panel users. Only application administrators who access the separate /admin console have database accounts with hashed passwords. After you log in to /app, the platform gives us:',
                 [
                     'the ID, name and avatar address of your account,',
                     'the list of Discord servers or Twitch channels you can manage, with their names and icons.',
@@ -137,7 +144,7 @@ return [
                     'the channel, the ID of the message and the time,',
                     'the rule it broke, the model\'s score and the action taken, and when the action failed, the reason the platform gave.',
                 ],
-                'The events are shown in the panel to the people who can manage that server or channel. On Discord, next to the authors who break the rules most often, the panel shows their avatar, fetched from Discord when the page opens and not stored in a database.',
+                'The events are shown in the panel to the people who can manage that server or channel. When a server moderator marks a specific event as a wrong decision, {app} administrators can also review that flagged event (including its message content and author for up to 30 days, until automatically stripped) in /admin to diagnose and improve the moderation models. On Discord, next to the authors who break the rules most often, the panel shows their avatar, fetched from Discord when the page opens and not stored in a database.',
                 'The model judges messages automatically and can be wrong. If your message was deleted by mistake, tell the people who manage the server or channel, or write to us.',
             ],
         ],
@@ -148,12 +155,19 @@ return [
             ],
         ],
         [
+            'heading' => 'Bug reports',
+            'blocks' => [
+                'When a server or channel manager submits a report through the "Report a bug" dialog in the panel, we store its server reference, the reporter\'s platform ID and display name, the summary, the description, and any optional screenshot (stored privately outside the public directory under a random filename).',
+                'Bug reports and attached screenshots are visible only to {app} administrators in /admin. We keep them until resolved and deleted by an administrator, or until the server is automatically deleted 30 days after the bot is removed; you can also request earlier deletion via {contact}.',
+            ],
+        ],
+        [
             'heading' => 'How long we keep data',
             'blocks' => [
                 [
                     'Your account data in the panel and Twitch session token: until you log out or the session ends.',
                     'The content and author of a message in an event: 30 days. After that we delete them, and the rest of the event, that is the rule, the action, the score and the time, stays for statistics.',
-                    'A server or channel with its settings, events and counts: until 30 days after the bot was removed from it.',
+                    'A server or channel with its settings, events, counts and bug reports: until 30 days after the bot was removed from it (bug reports and their screenshots are also deleted earlier once handled by an administrator).',
                     'Technical server logs with the IP address, time and address of a request: only as long as needed to fix errors and prevent abuse.',
                 ],
             ],
