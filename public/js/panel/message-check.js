@@ -161,11 +161,34 @@
         }
     });
 
-    // the model is asked about only when someone opens the box, and only the first time
-    box.addEventListener("toggle", () => {
-        if (box.open && !hasAskedStatus) {
+    // open/close modal dialog from the top-right Limits trigger button; asks the model only once opened
+    const openButtons = document.querySelectorAll("[data-message-check-open]");
+    const closeButtons = box.querySelectorAll("[data-message-check-close]");
+    const textInput = form.querySelector(".message-check--text");
+
+    const openDialog = () => {
+        if (box instanceof HTMLDialogElement && !box.open) {
+            box.showModal();
+        }
+        if (!hasAskedStatus) {
             hasAskedStatus = true;
             askStatus();
         }
-    });
+        textInput?.focus();
+    };
+
+    openButtons.forEach((trigger) => trigger.addEventListener("click", openDialog));
+    closeButtons.forEach((closeBtn) => closeBtn.addEventListener("click", () => {
+        if (box instanceof HTMLDialogElement) {
+            box.close();
+        }
+    }));
+
+    if (box instanceof HTMLDialogElement) {
+        box.addEventListener("click", (event) => {
+            if (event.target === box) {
+                box.close();
+            }
+        });
+    }
 })();

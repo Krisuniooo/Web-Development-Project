@@ -237,14 +237,16 @@ try {
         assert.equal(await reloadedForm.locator('input[name="escalationAfter"][value="3"]').isChecked(), true);
         assert.equal(await reloadedForm.locator('input[name="timeoutSeconds"][value="300"]').isChecked(), true);
 
-        // Open Check a message and test a message containing "badword"
-        await page.click(".message-check--summary");
+        // Open Check a message popup and test a message containing "badword"
+        await page.click(".limits-check--trigger");
+        await page.waitForSelector("#message-check-dialog[open]");
         await page.fill(".message-check--text", "This has a badword in it");
         await page.click(".message-check--submit");
         await page.waitForSelector(".message-check--result:not([hidden])");
 
         const tableText = await page.locator(".message-check--table").textContent();
         assert.ok(tableText.includes("94%"), `expected 94% profanity score, got: ${tableText}`);
+        await page.click(".message-check--close");
     });
 
     await test("Logs tab filters, marks wrong decision, updates top offenders, and serves permalinks", async () => {
@@ -306,13 +308,15 @@ try {
             await assertNoOverflow(page, route, `panel EN ${route}`);
         }
 
-        // Open Limits message-check result table at 320 px too
+        // Open Limits message-check result table popup at 320 px too
         await page.goto(`${BASE_URL}/app/limits`, { waitUntil: "domcontentloaded" });
-        await page.click(".message-check--summary");
+        await page.click(".limits-check--trigger");
+        await page.waitForSelector("#message-check-dialog[open]");
         await page.fill(".message-check--text", "badword");
         await page.click(".message-check--submit");
         await page.waitForSelector(".message-check--result:not([hidden])");
-        await assertNoOverflow(page, null, "panel EN /app/limits (message-check open)");
+        await assertNoOverflow(page, null, "panel EN /app/limits (message-check popup open)");
+        await page.click(".message-check--close");
 
         // Switch UI language to Polish and re-check the densest panel pages at 320 px
         await Promise.all([

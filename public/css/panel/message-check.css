@@ -1,32 +1,37 @@
-/* the layout follows the width of the box, not of the window, because the sidebar takes part of it */
+/* modal popup for testing a chat message against the moderation model */
 .message-check {
-  container-type: inline-size;
-  margin-top: var(--space-3);
-  overflow: hidden;
+  width: min(44rem, calc(100vw - 2 * var(--space-2)));
+  max-width: 100%;
+  max-height: calc(100dvh - 2 * var(--space-2));
+  padding: 0;
+  overflow-y: auto;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 1.25rem 3rem rgb(0 0 0 / 0.45);
+}
+.message-check::backdrop {
+  background: rgb(5 7 15 / 0.6);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.message-check--modal {
+  container-type: inline-size;
 }
 
-/* the always visible line that opens and closes the box */
-.message-check--summary {
+.message-check--head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+.message-check--head-main {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  list-style: none;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-.message-check--summary::-webkit-details-marker {
-  display: none;
-}
-.message-check--summary:hover {
-  background: var(--color-surface-raised);
-}
-.message-check--summary:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: -2px;
+  min-width: 0;
 }
 
 .message-check--icon {
@@ -35,8 +40,8 @@
   place-items: center;
   width: 2.25rem;
   height: 2.25rem;
-  border-radius: 50%;
-  background: var(--color-surface-raised);
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
   color: var(--color-accent);
 }
 
@@ -48,21 +53,39 @@
 }
 
 .message-check--title {
+  margin: 0;
+  font-size: 1.125rem;
   font-weight: 700;
 }
 
 .message-check--hint {
+  margin: 0;
   color: var(--color-muted);
   font-size: var(--font-size-sm);
 }
 
-.message-check--chevron {
-  flex-shrink: 0;
-  color: var(--color-muted);
-  transition: transform 0.2s;
+.message-check--close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
 }
-.message-check[open] .message-check--chevron {
-  transform: rotate(180deg);
+.message-check--close:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+.message-check--close:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .message-check--body {
@@ -327,7 +350,7 @@
 
 /* a narrow box, as on a phone */
 @container (max-width: 480px) {
-  .message-check--summary {
+  .message-check--head {
     padding: var(--space-2);
   }
   .message-check--body {

@@ -224,6 +224,7 @@ return [
     "limits.lead" => "Decide how strictly the bot watches each category on the channel, and what it does with a message that breaks the rule.",
     "limits.level" => "Level",
     "limits.action" => "Action",
+    "limits.repeat_heading" => "Repeat offenders & timeout",
     "limits.escalation" => "Escalate Delete to Timeout",
     "limits.escalation_hint" => "Time out an author after repeated deleted messages in the counting window.",
     "limits.escalation_window" => "Counting window",

@@ -331,7 +331,8 @@
 }
 
 /* the tick waits on the right, in the button's own padding, so showing it never changes the width */
-.panel-button.is-tonal {
+.panel-button.is-tonal,
+.panel-button.is-primary {
   position: relative;
 }
 .panel-button--check {

@@ -224,6 +224,7 @@ return [
     "limits.lead" => "Ustal, jak surowo bot pilnuje każdej kategorii na kanale i co robi z wiadomością, która łamie zasadę.",
     "limits.level" => "Poziom",
     "limits.action" => "Akcja",
+    "limits.repeat_heading" => "Powtórki i wyciszenie",
     "limits.escalation" => "Eskaluj usunięcie na wyciszenie",
     "limits.escalation_hint" => "Wycisz autora po powtarzających się usuniętych wiadomościach w oknie zliczania.",
     "limits.escalation_window" => "Okno zliczania",

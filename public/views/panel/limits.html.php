@@ -1,6 +1,25 @@
-<?php $stylesheets[] = '/css/panel/limits.css'; ?>
+<?php
+$stylesheets[] = '/css/panel/limits.css';
+$categoryIcons = [
+    'racism' => 'fa-shield-halved',
+    'harassment' => 'fa-hand',
+    'profanity' => 'fa-comment-slash',
+];
+?>
 
-<p class="panel-content--description"><?= $t('limits.lead') ?></p>
+<div class="limits-intro">
+    <p class="panel-content--description"><?= $t('limits.lead') ?></p>
+    <button
+        type="button"
+        class="limits-check--trigger"
+        data-message-check-open
+        aria-haspopup="dialog"
+        aria-controls="message-check-dialog"
+    >
+        <i class="fa-solid fa-vial" aria-hidden="true"></i>
+        <span><?= $t('check.title') ?></span>
+    </button>
+</div>
 <?php include __DIR__ . '/../components/panel-notice.html.php'; ?>
 
 <?php if ($limits['channels'] === null): ?>
@@ -43,7 +62,10 @@
                     <?php foreach ($item['rules'] as $category => $rule): ?>
                         <?php $field = 'rules[' . $e($category) . ']'; ?>
                         <div class="limits-rule">
-                            <span class="limits-rule--name"><?= $t('category.' . $category) ?></span>
+                            <span class="limits-rule--name">
+                                <span class="limits-rule--icon" aria-hidden="true"><i class="fa-solid <?= $categoryIcons[$category] ?? 'fa-sliders' ?>"></i></span>
+                                <?= $t('category.' . $category) ?>
+                            </span>
                             <div class="limits-choices is-level" role="radiogroup" aria-label="<?= $t('category.' . $category) ?>: <?= $t('limits.level') ?>">
                                 <?php foreach ($limits['levels'] as $level): ?>
                                     <label class="limits-choice">
@@ -62,51 +84,57 @@
                             </div>
                         </div>
                     <?php endforeach; ?>
-                    <div class="limits-setting limits-escalation">
-                        <div>
-                            <span class="limits-rule--name"><?= $t('limits.escalation') ?></span>
-                            <p class="limits-setting--hint"><?= $t('limits.escalation_hint') ?></p>
+                    <div class="limits-escalation-box">
+                        <p class="limits-group--title">
+                            <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                            <?= $t('limits.repeat_heading') ?>
+                        </p>
+                        <div class="limits-setting limits-escalation">
+                            <div>
+                                <span class="limits-rule--name"><?= $t('limits.escalation') ?></span>
+                                <p class="limits-setting--hint"><?= $t('limits.escalation_hint') ?></p>
+                            </div>
+                            <div class="limits-choices is-escalation" role="radiogroup" aria-label="<?= $t('limits.escalation') ?>">
+                                <?php foreach ($limits['escalationThresholds'] as $count): ?>
+                                    <label class="limits-choice">
+                                        <input type="radio" name="escalationAfter" value="<?= (int) $count ?>"<?= $channel->getEscalationAfter() === $count ? ' checked' : '' ?> required />
+                                        <span><?= $t('escalation.' . $count) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
                         </div>
-                        <div class="limits-choices is-escalation" role="radiogroup" aria-label="<?= $t('limits.escalation') ?>">
-                            <?php foreach ($limits['escalationThresholds'] as $count): ?>
-                                <label class="limits-choice">
-                                    <input type="radio" name="escalationAfter" value="<?= (int) $count ?>"<?= $channel->getEscalationAfter() === $count ? ' checked' : '' ?> required />
-                                    <span><?= $t('escalation.' . $count) ?></span>
-                                </label>
-                            <?php endforeach; ?>
+                        <div class="limits-setting limits-window">
+                            <div>
+                                <span class="limits-rule--name"><?= $t('limits.escalation_window') ?></span>
+                            </div>
+                            <div class="limits-choices is-window" role="radiogroup" aria-label="<?= $t('limits.escalation_window') ?>">
+                                <?php foreach ($limits['escalationWindows'] as $minutes): ?>
+                                    <label class="limits-choice">
+                                        <input type="radio" name="escalationWindowMinutes" value="<?= (int) $minutes ?>"<?= $channel->getEscalationWindowMinutes() === $minutes ? ' checked' : '' ?> required />
+                                        <span><?= $t('window.' . $minutes) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
                         </div>
-                    </div>
-                    <div class="limits-setting limits-window">
-                        <div>
-                            <span class="limits-rule--name"><?= $t('limits.escalation_window') ?></span>
-                        </div>
-                        <div class="limits-choices is-window" role="radiogroup" aria-label="<?= $t('limits.escalation_window') ?>">
-                            <?php foreach ($limits['escalationWindows'] as $minutes): ?>
-                                <label class="limits-choice">
-                                    <input type="radio" name="escalationWindowMinutes" value="<?= (int) $minutes ?>"<?= $channel->getEscalationWindowMinutes() === $minutes ? ' checked' : '' ?> required />
-                                    <span><?= $t('window.' . $minutes) ?></span>
-                                </label>
-                            <?php endforeach; ?>
-                        </div>
-                    </div>
-                    <div class="limits-setting limits-timeout">
-                        <div>
-                            <span class="limits-rule--name"><?= $t('limits.timeout') ?></span>
-                            <p class="limits-setting--hint"><?= $t('limits.timeout_hint') ?></p>
-                        </div>
-                        <div class="limits-choices is-timeout" role="radiogroup" aria-label="<?= $t('limits.timeout') ?>">
-                            <?php foreach ($limits['timeoutDurations'] as $seconds): ?>
-                                <label class="limits-choice">
-                                    <input type="radio" name="timeoutSeconds" value="<?= (int) $seconds ?>"<?= $channel->getTimeoutSeconds() === $seconds ? ' checked' : '' ?> required />
-                                    <span><?= $t('timeout.' . $seconds) ?></span>
-                                </label>
-                            <?php endforeach; ?>
+                        <div class="limits-setting limits-timeout">
+                            <div>
+                                <span class="limits-rule--name"><?= $t('limits.timeout') ?></span>
+                                <p class="limits-setting--hint"><?= $t('limits.timeout_hint') ?></p>
+                            </div>
+                            <div class="limits-choices is-timeout" role="radiogroup" aria-label="<?= $t('limits.timeout') ?>">
+                                <?php foreach ($limits['timeoutDurations'] as $seconds): ?>
+                                    <label class="limits-choice">
+                                        <input type="radio" name="timeoutSeconds" value="<?= (int) $seconds ?>"<?= $channel->getTimeoutSeconds() === $seconds ? ' checked' : '' ?> required />
+                                        <span><?= $t('timeout.' . $seconds) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
                         </div>
                     </div>
                     <div class="limits-footer">
                         <p class="limits-hint"><?= $t('check.levels_hint') ?></p>
                         <?php // just saved: a tick replaces the text for a moment ?>
-                        <button type="submit" class="panel-button is-tonal<?= $isSaved ? ' is-saved' : '' ?>">
+                        <button type="submit" class="panel-button is-primary<?= $isSaved ? ' is-saved' : '' ?>">
                             <span class="panel-button--text"><?= $t('limits.save') ?></span>
                             <i class="fa-solid fa-check panel-button--check" aria-hidden="true"></i>
                         </button>
