@@ -19,18 +19,26 @@ $scripts[] = '/js/panel/exemptions.js';
                 <?= $t('exemptions.load_error') ?>
             </p>
         <?php else: ?>
-            <?php // the script sends the form as soon as the box changes; without it there is the button ?>
+            <?php // the script sends the form as soon as the switch changes; without it there is the button ?>
             <form method="post" action="/app/limits/exempt-admins" class="exemptions-admins">
                 <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
-                <label class="exemptions-checkbox">
-                    <input type="checkbox" name="exempt" value="1"<?= $exemptions['admins'] ? ' checked' : '' ?> />
-                    <span><?= $t('exemptions.admins') ?></span>
+                <label class="exemptions-switch">
+                    <span class="exemptions-switch--text">
+                        <span class="exemptions-switch--title"><?= $t('exemptions.admins') ?></span>
+                        <span class="exemptions-switch--desc"><?= $t($exemptions['admins'] ? 'exemptions.admins_on' : 'exemptions.admins_off') ?></span>
+                    </span>
+                    <input type="checkbox" name="exempt" value="1" class="exemptions-switch--input"<?= $exemptions['admins'] ? ' checked' : '' ?> />
                 </label>
                 <noscript><button type="submit" class="panel-button is-quiet"><?= $t('limits.save') ?></button></noscript>
             </form>
 
             <div class="exemptions-roles">
-                <h3 class="exemptions-roles--title"><?= $t('exemptions.roles') ?></h3>
+                <h3 class="exemptions-roles--title">
+                    <?= $t('exemptions.roles') ?>
+                    <?php if (is_array($exemptions['roles']) && $exemptions['roles']['exempt'] !== []): ?>
+                        <span class="exemptions-roles--count">· <?= count($exemptions['roles']['exempt']) ?></span>
+                    <?php endif; ?>
+                </h3>
                 <?php if ($exemptions['roles'] === null): ?>
                     <p class="panel-card--message is-error">
                         <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>

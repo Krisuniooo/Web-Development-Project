@@ -19,6 +19,21 @@
   color: var(--color-danger);
 }
 
+/* status pill inside channel cards matching Overview's pill language */
+.panel-card .panel-card--status {
+  padding: 0.0625rem var(--space-1);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-muted) 14%, transparent);
+  font-size: var(--font-size-xs);
+}
+.panel-card .panel-card--status.is-active {
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+  color: color-mix(in srgb, var(--color-success) 82%, var(--color-text));
+}
+.panel-card.is-free {
+  background: color-mix(in srgb, var(--color-surface) 45%, transparent);
+}
+
 /* one setting: what it is above, the choice under it; side by side when the card is wide */
 .channels-setting {
   display: grid;
@@ -31,8 +46,58 @@
 }
 
 .channels-setting--label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   color: var(--color-text);
   font-weight: 600;
+}
+.channels-setting--icon {
+  color: var(--color-accent);
+  font-size: var(--font-size-sm);
+}
+
+/* secondary channel actions (change channel, disconnect) tucked cleanly at the card footer */
+.channels-card--footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-0);
+  padding-top: var(--space-2);
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+}
+.channels-footer--link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.channels-footer--link:hover {
+  border-color: var(--color-border);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+.channels-footer--link.is-danger {
+  margin-left: auto;
+  color: var(--color-muted);
+}
+.channels-footer--link.is-danger:hover {
+  border-color: color-mix(in srgb, var(--color-danger) 40%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: var(--color-danger);
+}
+.channels-footer--link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .channels-setting--hint {

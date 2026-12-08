@@ -100,18 +100,6 @@
                                     <span><?= $t($isPaused ? 'channels.resume' : 'channels.pause') ?></span>
                                 </button>
                             </form>
-                            <?php if ($canChange): ?>
-                                <a href="/app/channels?change=<?= (int) $slot ?>" class="panel-button is-quiet" title="<?= $t('channels.change') ?>">
-                                    <i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>
-                                    <span><?= $t('channels.change') ?></span>
-                                </a>
-                            <?php endif; ?>
-                            <?php if ($canDisconnect): ?>
-                                <a href="/app/channels?disconnect=<?= (int) $slot ?>" class="panel-button is-quiet" title="<?= $t('channels.disconnect') ?>">
-                                    <i class="fa-solid fa-link-slash" aria-hidden="true"></i>
-                                    <span><?= $t('channels.disconnect') ?></span>
-                                </a>
-                            <?php endif; ?>
                         <?php endif; ?>
                     </div>
                     <?php if ($isChanging): ?>
@@ -195,7 +183,10 @@
                                 <form method="post" action="/app/channels/language" class="channels-setting">
                                     <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                                     <input type="hidden" name="channel" value="<?= $channel->getId() ?>" />
-                                    <label for="channels-language-<?= (int) $slot ?>" class="channels-setting--label"><?= $t('channels.language') ?></label>
+                                    <label for="channels-language-<?= (int) $slot ?>" class="channels-setting--label">
+                                        <i class="fa-solid fa-globe channels-setting--icon" aria-hidden="true"></i>
+                                        <?= $t('channels.language') ?>
+                                    </label>
                                     <div class="channels-setting--control">
                                         <select id="channels-language-<?= (int) $slot ?>" name="language" class="channels-setting--select">
                                             <?php foreach ($item['languages'] as $code): ?>
@@ -219,7 +210,10 @@
                                     <input type="hidden" name="csrf" value="<?= $e($csrfToken) ?>" />
                                     <input type="hidden" name="channel" value="<?= $channel->getId() ?>" />
                                     <div>
-                                        <label for="channels-model-<?= (int) $slot ?>" class="channels-setting--label"><?= $t('models.choose') ?></label>
+                                        <label for="channels-model-<?= (int) $slot ?>" class="channels-setting--label">
+                                            <i class="fa-solid fa-microchip channels-setting--icon" aria-hidden="true"></i>
+                                            <?= $t('models.choose') ?>
+                                        </label>
                                         <p class="channels-setting--hint">
                                             <?= $t('models.languages') ?>: <?= implode(', ', array_map(fn(string $code): string => $t('language.' . $code), $item['languages'])) ?>
                                         </p>
@@ -245,13 +239,33 @@
                                 </form>
                             <?php else: ?>
                                 <div class="channels-setting channels-setting--divided">
-                                    <span class="channels-setting--label"><?= $t('models.model') ?></span>
+                                    <span class="channels-setting--label">
+                                        <i class="fa-solid fa-microchip channels-setting--icon" aria-hidden="true"></i>
+                                        <?= $t('models.model') ?>
+                                    </span>
                                     <span class="channels-setting--value">
                                         <?= $e($item['modelLabel']) ?>
                                         <?php if ($item['modelSize'] !== null): ?>
                                             <span class="channels-setting--size"><?= $e($item['modelSize']) ?></span>
                                         <?php endif; ?>
                                     </span>
+                                </div>
+                            <?php endif; ?>
+
+                            <?php if ($canChange || $canDisconnect): ?>
+                                <div class="channels-card--footer">
+                                    <?php if ($canChange): ?>
+                                        <a href="/app/channels?change=<?= (int) $slot ?>" class="channels-footer--link">
+                                            <i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>
+                                            <?= $t('channels.change') ?>
+                                        </a>
+                                    <?php endif; ?>
+                                    <?php if ($canDisconnect): ?>
+                                        <a href="/app/channels?disconnect=<?= (int) $slot ?>" class="channels-footer--link is-danger">
+                                            <i class="fa-solid fa-link-slash" aria-hidden="true"></i>
+                                            <?= $t('channels.disconnect') ?>
+                                        </a>
+                                    <?php endif; ?>
                                 </div>
                             <?php endif; ?>
                         </div>
