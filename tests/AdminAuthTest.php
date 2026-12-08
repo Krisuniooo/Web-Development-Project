@@ -6,7 +6,7 @@ namespace Tests;
 
 use App\Service\AdminAuth;
 
-/** Unit tests for standalone /admin password hashing, verification, and credential policy. */
+/** Unit tests for standalone /admin password hashing, bcrypt >72-byte protection, rehash, and username policy. */
 final class AdminAuthTest extends TestCase
 {
     public function testHashAndVerifyAcceptMatchingPasswordAndRejectWrongOrNullHash(): void
@@ -20,11 +20,35 @@ final class AdminAuthTest extends TestCase
         $this->assertSame(false, AdminAuth::verifyPassword('Anything12345', ''));
     }
 
-    public function testValidateNewCredentialsEnforcesUsernameAndPasswordRules(): void
+    public function testPasswordsLongerThan72BytesAreNotSilentlyTruncated(): void
     {
-        $this->assertSame(null, AdminAuth::validateNewCredentials('admin_01', 'ValidPass123!'));
+        $prefix = str_repeat('a', 72);
+        $longA = $prefix . '-alpha-suffix';
+        $longB = $prefix . '-bravo-suffix';
+
+        if (AdminAuth::maxPasswordBytes() > AdminAuth::BCRYPT_MAX_BYTES) {
+            $hash = AdminAuth::hashPassword($longA);
+            $this->assertSame(true, AdminAuth::verifyPassword($longA, $hash));
+            $this->assertSame(false, AdminAuth::verifyPassword($longB, $hash));
+        }
+
+        // A legacy bcrypt hash must never accept a >72-byte password whose tail differs
+        $legacyBcrypt = password_hash($prefix, PASSWORD_BCRYPT);
+        $this->assertSame(true, AdminAuth::verifyPassword($prefix, $legacyBcrypt));
+        $this->assertSame(false, AdminAuth::verifyPassword($longA, $legacyBcrypt));
+        $this->assertSame(defined('PASSWORD_ARGON2ID'), AdminAuth::needsRehash($legacyBcrypt));
+    }
+
+    public function testNormalizeUsernameAndSessionFingerprint(): void
+    {
+        $this->assertSame('admin_01', AdminAuth::normalizeUsername('  Admin_01 '));
+        $this->assertSame(null, AdminAuth::validateNewCredentials('Admin_01', 'ValidPass123!'));
         $this->assertSame(true, AdminAuth::validateNewCredentials('ab', 'ValidPass123!') !== null);
         $this->assertSame(true, AdminAuth::validateNewCredentials('bad name!', 'ValidPass123!') !== null);
         $this->assertSame(true, AdminAuth::validateNewCredentials('admin', 'short') !== null);
+
+        $h1 = AdminAuth::hashPassword('FirstPassword123!');
+        $h2 = AdminAuth::hashPassword('SecondPassword123!');
+        $this->assertSame(false, AdminAuth::sessionFingerprint($h1) === AdminAuth::sessionFingerprint($h2));
     }
 }

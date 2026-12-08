@@ -194,9 +194,16 @@ final class BugReportRepository
         ], $statement->fetchAll(PDO::FETCH_ASSOC));
     }
 
-    public function countWrongDecisions(): int
+    public function countWrongDecisions(?string $category = null): int
     {
-        return (int) $this->pdo->query('SELECT COUNT(*) FROM wrong_decision_events')->fetchColumn();
+        if ($category === null || $category === '') {
+            return (int) $this->pdo->query('SELECT COUNT(*) FROM wrong_decision_events')->fetchColumn();
+        }
+
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM wrong_decision_events WHERE category::text = :category');
+        $statement->execute(['category' => $category]);
+
+        return (int) $statement->fetchColumn();
     }
 
     /** @param array<string, mixed> $row */

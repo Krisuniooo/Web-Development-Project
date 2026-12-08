@@ -16,7 +16,7 @@ use RuntimeException;
 
 /**
  * Standalone /admin console completely separate from Discord/Twitch OAuth.
- * Authenticates staff against PostgreSQL admin_users (password_hash / password_verify)
+ * Authenticates staff against PostgreSQL admin_users (Argon2id/bcrypt + password_needs_rehash)
  * and shows only two views: submitted bug reports and wrong-decision moderation logs.
  */
 final class AdminController extends AppController
@@ -25,14 +25,21 @@ final class AdminController extends AppController
     private const LOGIN_URL = '/admin/login';
     private const MAX_LOGIN_ATTEMPTS = 5;
     private const LOGIN_WINDOW_SECONDS = 60;
+    private const MAX_SESSION_SECONDS = 12 * 3600;
+    private const LIST_LIMIT = 100;
 
     private ?PDO $pdo = null;
+    /** @var array{id: int, username: string, role: string, fingerprint: string, startedAt: int}|null */
+    private ?array $verifiedAdmin = null;
+    private bool $adminChecked = false;
 
     public function loginForm(): void
     {
         if ($this->loggedInAdmin() !== null) {
             $this->redirect(self::ADMIN_URL);
         }
+
+        header('Cache-Control: no-store');
 
         // issue a CSRF token for the login form
         $this->startSession();
@@ -85,6 +92,22 @@ final class AdminController extends AppController
             $this->redirect(self::LOGIN_URL);
         }
 
+        $effectiveHash = $account->getPasswordHash();
+
+        // transparently upgrade older hashes (e.g. bcrypt -> Argon2id or higher cost) on login
+        if (AdminAuth::needsRehash($effectiveHash)) {
+            $upgraded = AdminAuth::hashPassword($password);
+
+            try {
+                $repo->updatePasswordHash($account->getId(), $upgraded);
+                $effectiveHash = $upgraded;
+            } catch (RuntimeException $exception) {
+                error_log('Could not upgrade admin password hash: ' . $exception->getMessage());
+            }
+        }
+
+        $now = time();
+
         // regenerate session ID and clear any prior regular-user session data
         session_regenerate_id(true);
         $_SESSION = [
@@ -92,8 +115,10 @@ final class AdminController extends AppController
                 'id' => $account->getId(),
                 'username' => $account->getUsername(),
                 'role' => $account->getRole(),
+                'fingerprint' => AdminAuth::sessionFingerprint($effectiveHash),
+                'startedAt' => $now,
             ],
-            'lastActivity' => time(),
+            'lastActivity' => $now,
         ];
         $this->csrfToken();
 
@@ -131,6 +156,8 @@ final class AdminController extends AppController
     public function dashboard(): void
     {
         $admin = $this->requireAdmin();
+        header('Cache-Control: no-store');
+
         $tab = ($_GET['tab'] ?? 'bugs') === 'flagged' ? 'flagged' : 'bugs';
 
         $rawStatus = $_GET['status'] ?? null;
@@ -140,10 +167,14 @@ final class AdminController extends AppController
         $rawCategory = $_GET['category'] ?? null;
         $categoryFilter = is_string($rawCategory) && in_array($rawCategory, $categories, true) ? $rawCategory : null;
 
+        $confirmDelete = filter_var($_GET['confirm_delete'] ?? null, FILTER_VALIDATE_INT);
+        $confirmDeleteId = is_int($confirmDelete) && $confirmDelete > 0 ? $confirmDelete : null;
+
         $bugReports = null;
         $flaggedEvents = null;
         $bugCounts = ['all' => 0, 'open' => 0, 'resolved' => 0];
         $flaggedCount = 0;
+        $filteredFlaggedCount = 0;
 
         try {
             $repo = new BugReportRepository($this->database());
@@ -151,9 +182,10 @@ final class AdminController extends AppController
             $flaggedCount = $repo->countWrongDecisions();
 
             if ($tab === 'flagged') {
-                $flaggedEvents = $repo->findWrongDecisions($categoryFilter);
+                $filteredFlaggedCount = $categoryFilter === null ? $flaggedCount : $repo->countWrongDecisions($categoryFilter);
+                $flaggedEvents = $repo->findWrongDecisions($categoryFilter, self::LIST_LIMIT);
             } else {
-                $bugReports = $repo->findAll($statusFilter);
+                $bugReports = $repo->findAll($statusFilter, self::LIST_LIMIT);
             }
         } catch (RuntimeException $exception) {
             error_log('Admin dashboard failed to load: ' . $exception->getMessage());
@@ -168,9 +200,12 @@ final class AdminController extends AppController
             'activeTab' => $tab,
             'statusFilter' => $statusFilter,
             'categoryFilter' => $categoryFilter,
+            'confirmDeleteId' => $confirmDeleteId,
+            'listLimit' => self::LIST_LIMIT,
             'categories' => $categories,
             'bugCounts' => $bugCounts,
             'flaggedCount' => $flaggedCount,
+            'filteredFlaggedCount' => $filteredFlaggedCount,
             'bugReports' => $bugReports,
             'flaggedEvents' => $flaggedEvents,
             'notice' => is_array($notice) && is_string($notice['text'] ?? null)
@@ -232,7 +267,7 @@ final class AdminController extends AppController
         $this->redirect($this->bugsReturnUrl());
     }
 
-    /** Streams a stored bug-report screenshot exclusively to an authenticated /admin session. */
+    /** Streams a stored bug-report screenshot exclusively to an authenticated /admin session (never cached). */
     public function screenshot(int $id): void
     {
         $this->requireAdmin();
@@ -262,7 +297,7 @@ final class AdminController extends AppController
         header('Content-Type: ' . $file['mime']);
         header('Content-Length: ' . (string) filesize($file['path']));
         header('Content-Disposition: inline');
-        header('Cache-Control: private, max-age=3600');
+        header('Cache-Control: no-store');
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
             readfile($file['path']);
@@ -270,9 +305,20 @@ final class AdminController extends AppController
         exit;
     }
 
-    /** @return array{id: int, username: string, role: string}|null */
+    /**
+     * Validates the active admin session against both timeouts and the live admin_users row,
+     * so deleting an admin or changing their password revokes active sessions immediately.
+     *
+     * @return array{id: int, username: string, role: string, fingerprint: string, startedAt: int}|null
+     */
     private function loggedInAdmin(): ?array
     {
+        if ($this->adminChecked) {
+            return $this->verifiedAdmin;
+        }
+
+        $this->adminChecked = true;
+
         if (!isset($_COOKIE[session_name()])) {
             return null;
         }
@@ -285,28 +331,50 @@ final class AdminController extends AppController
             || !is_int($admin['id'] ?? null)
             || !is_string($admin['username'] ?? null)
             || ($admin['role'] ?? null) !== 'admin'
+            || !is_string($admin['fingerprint'] ?? null)
+            || !is_int($admin['startedAt'] ?? null)
         ) {
             return null;
         }
 
+        $now = time();
         $lastActivity = $_SESSION['lastActivity'] ?? null;
+        $isIdle = is_int($lastActivity) && $lastActivity < $now - (int) ini_get('session.gc_maxlifetime');
+        $isExpired = $admin['startedAt'] < $now - self::MAX_SESSION_SECONDS;
 
-        if (is_int($lastActivity) && $lastActivity < time() - (int) ini_get('session.gc_maxlifetime')) {
+        if ($isIdle || $isExpired) {
             $this->endSession();
             return null;
         }
 
-        $_SESSION['lastActivity'] = time();
+        try {
+            $live = (new AdminUserRepository($this->database()))->findById($admin['id']);
+        } catch (RuntimeException $exception) {
+            error_log('Could not verify active admin session: ' . $exception->getMessage());
+            return null;
+        }
 
-        return $admin;
+        if (
+            $live === null
+            || $live->getRole() !== 'admin'
+            || !hash_equals($admin['fingerprint'], AdminAuth::sessionFingerprint($live->getPasswordHash()))
+        ) {
+            $this->endSession();
+            return null;
+        }
+
+        $_SESSION['lastActivity'] = $now;
+        $this->verifiedAdmin = $admin;
+
+        return $this->verifiedAdmin;
     }
 
     /**
-     * Guards /admin GET routes:
+     * Guards protected /admin GET routes:
      * - logged-in regular USER (Discord/Twitch) without an admin session -> 403 Forbidden
      * - unauthenticated guest -> 303 redirect to /admin/login
      *
-     * @return array{id: int, username: string, role: string}
+     * @return array{id: int, username: string, role: string, fingerprint: string, startedAt: int}
      */
     private function requireAdmin(): array
     {
@@ -324,7 +392,7 @@ final class AdminController extends AppController
         $this->redirect(self::LOGIN_URL);
     }
 
-    /** @return array{id: int, username: string, role: string} */
+    /** @return array{id: int, username: string, role: string, fingerprint: string, startedAt: int} */
     private function requireAdminForm(): array
     {
         if (!$this->isSameOriginRequest()) {

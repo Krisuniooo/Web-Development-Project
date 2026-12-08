@@ -5,14 +5,29 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Model\AdminUser;
+use App\Service\AdminAuth;
 use DateTimeImmutable;
 use PDO;
 
-/** Persistence for standalone /admin accounts stored in admin_users. */
+/** Persistence for standalone /admin accounts stored in admin_users (usernames normalized to lowercase). */
 final class AdminUserRepository
 {
     public function __construct(private PDO $pdo)
     {
+    }
+
+    public function findById(int $id): ?AdminUser
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT id, username, password_hash, role, last_login_at, created_at
+             FROM admin_users
+             WHERE id = :id
+             LIMIT 1',
+        );
+        $statement->execute(['id' => $id]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return is_array($row) ? self::hydrate($row) : null;
     }
 
     public function findByUsername(string $username): ?AdminUser
@@ -20,16 +35,16 @@ final class AdminUserRepository
         $statement = $this->pdo->prepare(
             'SELECT id, username, password_hash, role, last_login_at, created_at
              FROM admin_users
-             WHERE LOWER(username) = LOWER(:username)
+             WHERE username = :username
              LIMIT 1',
         );
-        $statement->execute(['username' => trim($username)]);
+        $statement->execute(['username' => AdminAuth::normalizeUsername($username)]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
 
         return is_array($row) ? self::hydrate($row) : null;
     }
 
-    /** Inserts a new admin account or updates the password hash of an existing one (used by bin/create-admin.php). */
+    /** Inserts a new admin account or updates the password hash of an existing one (case-insensitive username). */
     public function upsert(string $username, string $passwordHash): AdminUser
     {
         $statement = $this->pdo->prepare(
@@ -39,7 +54,7 @@ final class AdminUserRepository
              RETURNING id, username, password_hash, role, last_login_at, created_at",
         );
         $statement->execute([
-            'username' => trim($username),
+            'username' => AdminAuth::normalizeUsername($username),
             'password_hash' => $passwordHash,
         ]);
 
@@ -47,6 +62,15 @@ final class AdminUserRepository
         $row = $statement->fetch(PDO::FETCH_ASSOC);
 
         return self::hydrate($row);
+    }
+
+    public function updatePasswordHash(int $id, string $passwordHash): void
+    {
+        $statement = $this->pdo->prepare('UPDATE admin_users SET password_hash = :password_hash WHERE id = :id');
+        $statement->execute([
+            'id' => $id,
+            'password_hash' => $passwordHash,
+        ]);
     }
 
     public function recordLogin(int $id): void

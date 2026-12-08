@@ -5,37 +5,73 @@ declare(strict_types=1);
 namespace App\Service;
 
 /**
- * Password hashing, constant-time verification, and credential validation for standalone /admin accounts.
+ * Password hashing, constant-time verification, automatic rehash detection, and credential policy
+ * for standalone /admin accounts. Prefers Argon2id (no 72-byte bcrypt truncation limit) and falls back
+ * to PASSWORD_DEFAULT with an explicit 72-byte ceiling when Argon2id is unavailable.
  */
 final class AdminAuth
 {
     public const MIN_USERNAME_LENGTH = 3;
     public const MAX_USERNAME_LENGTH = 64;
     public const MIN_PASSWORD_LENGTH = 10;
-    public const MAX_PASSWORD_LENGTH = 128;
+    public const MAX_PASSWORD_BYTES = 128;
+    public const BCRYPT_MAX_BYTES = 72;
 
-    private const USERNAME_PATTERN = '/^[a-zA-Z0-9._-]{3,64}$/';
-    // Valid bcrypt dummy hash verified when a username is not found, keeping response timing consistent
-    private const DUMMY_HASH = '$2y$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234';
+    private const USERNAME_PATTERN = '/^[a-z0-9._-]{3,64}$/';
+
+    // Generated once per worker with the live algorithm and PHP cost so timing stays aligned across PHP upgrades
+    private static ?string $dummyHash = null;
+
+    public static function algorithm(): string|int
+    {
+        return defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+    }
+
+    public static function maxPasswordBytes(): int
+    {
+        return self::algorithm() === PASSWORD_BCRYPT ? self::BCRYPT_MAX_BYTES : self::MAX_PASSWORD_BYTES;
+    }
+
+    public static function normalizeUsername(string $username): string
+    {
+        return strtolower(trim($username));
+    }
 
     public static function hashPassword(string $plainPassword): string
     {
-        return password_hash($plainPassword, PASSWORD_DEFAULT);
+        return password_hash($plainPassword, self::algorithm());
     }
 
     public static function verifyPassword(string $plainPassword, ?string $storedHash): bool
     {
         if ($storedHash === null || $storedHash === '') {
-            password_verify($plainPassword, self::DUMMY_HASH);
+            password_verify($plainPassword, self::dummyHash());
+            return false;
+        }
+
+        // Prevent bcrypt hashes from silently accepting passwords that differ only past byte 72
+        if (str_starts_with($storedHash, '$2y$') && strlen($plainPassword) > self::BCRYPT_MAX_BYTES) {
+            password_verify($plainPassword, self::dummyHash());
             return false;
         }
 
         return password_verify($plainPassword, $storedHash);
     }
 
+    public static function needsRehash(string $storedHash): bool
+    {
+        return password_needs_rehash($storedHash, self::algorithm());
+    }
+
+    /** Short digest stored in the admin session so changing the password invalidates active sessions immediately. */
+    public static function sessionFingerprint(string $passwordHash): string
+    {
+        return hash('sha256', $passwordHash);
+    }
+
     public static function isValidUsername(string $username): bool
     {
-        return preg_match(self::USERNAME_PATTERN, $username) === 1;
+        return preg_match(self::USERNAME_PATTERN, self::normalizeUsername($username)) === 1;
     }
 
     /** Validates new admin credentials for CLI provisioning; returns null when valid or an error description. */
@@ -49,16 +85,22 @@ final class AdminAuth
             );
         }
 
-        $len = strlen($password);
+        $bytes = strlen($password);
+        $maxBytes = self::maxPasswordBytes();
 
-        if ($len < self::MIN_PASSWORD_LENGTH || $len > self::MAX_PASSWORD_LENGTH) {
+        if ($bytes < self::MIN_PASSWORD_LENGTH || $bytes > $maxBytes) {
             return sprintf(
-                'Password must be between %d and %d characters.',
+                'Password must be between %d and %d bytes.',
                 self::MIN_PASSWORD_LENGTH,
-                self::MAX_PASSWORD_LENGTH,
+                $maxBytes,
             );
         }
 
         return null;
+    }
+
+    private static function dummyHash(): string
+    {
+        return self::$dummyHash ??= password_hash('chatwarden-timing-dummy', self::algorithm());
     }
 }
