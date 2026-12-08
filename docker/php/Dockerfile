@@ -12,6 +12,7 @@ RUN apk add --no-cache postgresql-libs libpng libjpeg-turbo libwebp \
     && apk del .build-deps
 
 COPY docker/php/app.ini /usr/local/etc/php/conf.d/app.ini
+COPY docker/php/www-pool.conf /usr/local/etc/php-fpm.d/zz-chatwarden.conf
 
 COPY . .
 

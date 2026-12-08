@@ -673,6 +673,16 @@ try {
             ]);
             assert.ok((await p.locator(".panel-notice").first().textContent()).includes("turned off"));
             assert.equal(await p.locator(".overview-report--trigger.is-active").count(), 0);
+
+            // Clearing the email must NOT reset report_verify_sent_at cooldown (prevents spam-relay bypass)
+            await p.click(".overview-report--trigger");
+            await p.waitForSelector("#weekly-report-dialog[open]");
+            await p.fill("#report-email", "another@example.com");
+            await Promise.all([
+                p.waitForNavigation({ waitUntil: "domcontentloaded" }),
+                p.click('form[action="/app/report/settings"] button[type="submit"]'),
+            ]);
+            assert.ok((await p.locator(".panel-notice.is-error").first().textContent()).includes("confirmation link was just sent"));
         } finally {
             await setFakeState({ discordMode: "ok", clearEmails: true });
             await ctx.close();
@@ -787,10 +797,14 @@ try {
         const adminPage = await adminCtx.newPage();
 
         try {
-            // 1. Unauthenticated guest visiting /admin is redirected to /admin/login
+            // 1. Unauthenticated guest visiting /admin is redirected to /admin/login,
+            //    and scheme-relative "//x/admin/login" cannot bypass Nginx exact-match rate limits
             const guestAdminRes = await fetch(`${BASE_URL}/admin`, { redirect: "manual" });
             assert.equal(guestAdminRes.status, 303);
             assert.equal(guestAdminRes.headers.get("location"), "/admin/login");
+
+            const doubleSlashRes = await fetch(`${BASE_URL}//x/admin/login`, { redirect: "manual" });
+            assert.equal(doubleSlashRes.status, 400);
 
             // 2. Logged-in Discord/Twitch USER gets strict 403 Forbidden on all /admin* routes
             await userPage.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });

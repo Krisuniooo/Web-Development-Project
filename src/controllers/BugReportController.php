@@ -69,7 +69,7 @@ final class BugReportController extends AbstractPanelController
 
             $screenshotPath = $upload['path'];
 
-            $repository->create(
+            $created = $repository->createWithinDailyLimit(
                 $user['platform'],
                 $managedServer['id'],
                 $user['id'],
@@ -77,7 +77,15 @@ final class BugReportController extends AbstractPanelController
                 $title,
                 $description,
                 $screenshotPath,
+                self::MAX_PER_SERVER_PER_DAY,
+                24,
             );
+
+            if ($created === null) {
+                $uploader->delete($screenshotPath);
+                $_SESSION['notice'] = ['text' => 'bugs.error.rate_limit', 'isError' => true];
+                $this->redirect($returnTo);
+            }
 
             $_SESSION['notice'] = ['text' => 'bugs.created', 'isError' => false];
         } catch (RuntimeException $exception) {

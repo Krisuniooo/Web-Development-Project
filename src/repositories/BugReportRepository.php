@@ -58,6 +58,89 @@ final class BugReportRepository
     }
 
     /**
+     * Atomically checks the per-server daily quota under a FOR UPDATE lock on the parent server row and inserts
+     * the bug report. Returns null when the quota is already reached (preventing concurrent-session bypasses).
+     */
+    public function createWithinDailyLimit(
+        string $platform,
+        string $platformServerId,
+        string $reporterPlatformId,
+        string $reporterName,
+        string $title,
+        string $description,
+        ?string $screenshotPath,
+        int $maxPerServer,
+        int $hours = 24,
+    ): ?BugReport {
+        $this->pdo->beginTransaction();
+
+        try {
+            $serverStmt = $this->pdo->prepare(
+                "SELECT id FROM servers
+                 WHERE platform = :platform AND platform_server_id = :platform_server_id AND status = 'active'
+                 FOR UPDATE",
+            );
+            $serverStmt->execute([
+                'platform' => $platform,
+                'platform_server_id' => $platformServerId,
+            ]);
+            $serverId = $serverStmt->fetchColumn();
+
+            if ($serverId === false) {
+                $this->pdo->rollBack();
+                throw new RuntimeException('Server not found when saving bug report');
+            }
+
+            $countStmt = $this->pdo->prepare(
+                'SELECT COUNT(*)
+                 FROM bug_reports
+                 WHERE server_id = :server_id
+                   AND created_at > now() - make_interval(hours => :hours)',
+            );
+            $countStmt->bindValue('server_id', (int) $serverId, PDO::PARAM_INT);
+            $countStmt->bindValue('hours', max(1, $hours), PDO::PARAM_INT);
+            $countStmt->execute();
+
+            if ((int) $countStmt->fetchColumn() >= max(1, $maxPerServer)) {
+                $this->pdo->rollBack();
+
+                return null;
+            }
+
+            $insertStmt = $this->pdo->prepare(
+                'INSERT INTO bug_reports (server_id, reporter_platform_id, reporter_name, title, description, screenshot_path)
+                 VALUES (:server_id, :reporter_id, :reporter_name, :title, :description, :screenshot_path)
+                 RETURNING id, server_id, reporter_platform_id, reporter_name, title, description,
+                           screenshot_path, status, created_at, updated_at',
+            );
+            $insertStmt->execute([
+                'server_id' => (int) $serverId,
+                'reporter_id' => $reporterPlatformId,
+                'reporter_name' => $reporterName,
+                'title' => $title,
+                'description' => $description,
+                'screenshot_path' => $screenshotPath,
+            ]);
+            $row = $insertStmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!is_array($row)) {
+                $this->pdo->rollBack();
+                throw new RuntimeException('Could not insert bug report');
+            }
+
+            $this->pdo->commit();
+
+            return self::hydrate($row);
+        } catch (\Throwable $error) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            throw $error;
+        }
+    }
+
+    /**
      * Lists bug reports across all servers via the bug_report_overview SQL view.
      *
      * @return list<BugReport>

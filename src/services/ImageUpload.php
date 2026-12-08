@@ -16,8 +16,9 @@ use RuntimeException;
 final class ImageUpload
 {
     public const MAX_BYTES = 5 * 1024 * 1024;
-    // capped at 4096 px (>4K UHD) so GD decoding stays well inside PHP memory_limit
-    public const MAX_DIMENSION = 4096;
+    // capped at 2560 px (QHD) and 4.5 MP so GD pixel decoding stays small in both PHP and native C memory
+    public const MAX_DIMENSION = 2560;
+    public const MAX_PIXELS = 4_500_000;
     public const RELATIVE_PREFIX = 'uploads/';
 
     /** @var array<string, string> verified MIME type => safe stored extension */
@@ -166,6 +167,7 @@ final class ImageUpload
             || ($dimensions[1] ?? 0) <= 0
             || $dimensions[0] > self::MAX_DIMENSION
             || $dimensions[1] > self::MAX_DIMENSION
+            || ($dimensions[0] * $dimensions[1]) > self::MAX_PIXELS
         ) {
             return ['extension' => null, 'mime' => null, 'error' => 'bugs.error.invalid_type'];
         }
