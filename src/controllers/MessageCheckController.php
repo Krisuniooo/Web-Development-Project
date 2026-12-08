@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Moderation\MessageClassifier;
+use App\Repository\RateLimitRepository;
 use App\Service\ServerAccess;
 use RuntimeException;
 
@@ -28,7 +29,7 @@ final class MessageCheckController extends AbstractPanelController
         // the session is only read here, so the user's other tabs need not wait for the model
         session_write_close();
 
-        if (!$this->testClassifier()->isReady()) {
+        if (!$this->testClassifier()->isReadyCached(5)) {
             $this->json(['ready' => false, 'error' => $this->lang()->text('check.error.model')], 503);
             return;
         }
@@ -92,8 +93,18 @@ final class MessageCheckController extends AbstractPanelController
             return;
         }
 
-        // a request turned down above does not count
-        $secondsToWait = $this->countCheck();
+        // a request turned down above does not count; rate limit is enforced atomically in PostgreSQL per user
+        try {
+            $secondsToWait = (new RateLimitRepository($this->database()))->consume(
+                'check_msg:' . $user['platform'] . ':' . $user['id'],
+                self::CHECKS_LIMIT,
+                self::LIMIT_SECONDS,
+            );
+        } catch (RuntimeException $exception) {
+            error_log('Panel could not check message-check rate limit: ' . $exception->getMessage());
+            $this->json(['error' => $lang->text('check.error.unexpected')], 503);
+            return;
+        }
 
         if ($secondsToWait !== null) {
             header('Retry-After: ' . $secondsToWait);
@@ -115,26 +126,6 @@ final class MessageCheckController extends AbstractPanelController
         }
 
         $this->json(['categories' => $this->verdicts($classifier, $scores, $language)]);
-    }
-
-    /**
-     * Counts one more check of this login, unless it already made as many as the limit allows in the limit's time.
-     * Returns null when the check may go on, or else how many seconds to wait.
-     */
-    private function countCheck(): ?int
-    {
-        $now = time();
-        $times = is_array($_SESSION['messageChecks'] ?? null) ? $_SESSION['messageChecks'] : [];
-        $recent = array_values(array_filter($times, fn(mixed $time): bool => is_int($time) && $time > $now - self::LIMIT_SECONDS));
-
-        if (count($recent) >= self::CHECKS_LIMIT) {
-            // the oldest of them leaves the limit's time first
-            return $recent[0] + self::LIMIT_SECONDS - $now;
-        }
-
-        $_SESSION['messageChecks'] = [...$recent, $now];
-
-        return null;
     }
 
     /**

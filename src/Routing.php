@@ -29,8 +29,18 @@ final class Routing
      */
     public function dispatch(string $method, string $uri): bool
     {
+        // Reject scheme-relative ("//host/path"), non-root, and NUL-byte URIs so PHP's path parsing
+        // can never diverge from Nginx's location/limit_req matching.
+        if (!str_starts_with($uri, '/') || str_starts_with($uri, '//') || str_contains($uri, "\0")) {
+            return false;
+        }
+
         $method = $method === 'HEAD' ? 'GET' : $method;
-        $path = parse_url($uri, PHP_URL_PATH) ?: '/';
+        $path = explode('?', $uri, 2)[0];
+
+        if ($path === '') {
+            $path = '/';
+        }
 
         foreach ($this->routes as $route) {
             if ($route['method'] !== $method || !preg_match($route['pattern'], $path, $matches)) {

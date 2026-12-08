@@ -9,6 +9,7 @@ use App\Database;
 use App\Model\BugReport;
 use App\Repository\AdminUserRepository;
 use App\Repository\BugReportRepository;
+use App\Repository\RateLimitRepository;
 use App\Service\AdminAuth;
 use App\Service\ImageUpload;
 use PDO;
@@ -68,16 +69,21 @@ final class AdminController extends AppController
             exit;
         }
 
-        if ($this->isLoginRateLimited()) {
-            $_SESSION['adminLoginError'] = 'admin.login.rate_limit';
-            $this->redirect(self::LOGIN_URL);
-        }
-
         $username = trim((string) ($_POST['username'] ?? ''));
+        $normalizedUsername = AdminAuth::normalizeUsername($username);
         $password = (string) ($_POST['password'] ?? '');
+        $clientIp = is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : '';
 
         try {
-            $repo = new AdminUserRepository($this->database());
+            $pdo = $this->database();
+            $rateLimits = new RateLimitRepository($pdo);
+
+            if ($this->isLoginRateLimited($rateLimits, $normalizedUsername, $clientIp)) {
+                $_SESSION['adminLoginError'] = 'admin.login.rate_limit';
+                $this->redirect(self::LOGIN_URL);
+            }
+
+            $repo = new AdminUserRepository($pdo);
             $account = $username !== '' ? $repo->findByUsername($username) : null;
         } catch (RuntimeException $exception) {
             error_log('Admin login failed: ' . $exception->getMessage());
@@ -87,9 +93,16 @@ final class AdminController extends AppController
 
         // always run verifyPassword (even on unknown username) so response time does not leak account existence
         if (!AdminAuth::verifyPassword($password, $account?->getPasswordHash()) || $account === null) {
-            $this->recordFailedLogin();
+            $this->recordFailedLogin($rateLimits, $normalizedUsername, $clientIp);
             $_SESSION['adminLoginError'] = 'admin.login.invalid';
             $this->redirect(self::LOGIN_URL);
+        }
+
+        try {
+            if ($normalizedUsername !== '') {
+                $rateLimits->clearBucket('admin_login:user:' . $normalizedUsername);
+            }
+        } catch (RuntimeException) {
         }
 
         $effectiveHash = $account->getPasswordHash();
@@ -419,21 +432,32 @@ final class AdminController extends AppController
         return $admin;
     }
 
-    private function isLoginRateLimited(): bool
+    private function isLoginRateLimited(RateLimitRepository $rateLimits, string $normalizedUsername, string $clientIp): bool
     {
-        $cutoff = time() - self::LOGIN_WINDOW_SECONDS;
-        $attempts = is_array($_SESSION['adminLoginAttempts'] ?? null) ? $_SESSION['adminLoginAttempts'] : [];
-        $recent = array_values(array_filter($attempts, static fn(mixed $t): bool => is_int($t) && $t > $cutoff));
-        $_SESSION['adminLoginAttempts'] = $recent;
+        if ($normalizedUsername !== '' && $rateLimits->isLimited('admin_login:user:' . $normalizedUsername, self::MAX_LOGIN_ATTEMPTS, self::LOGIN_WINDOW_SECONDS)) {
+            return true;
+        }
 
-        return count($recent) >= self::MAX_LOGIN_ATTEMPTS;
+        if ($clientIp !== '' && $rateLimits->isLimited('admin_login:ip:' . $clientIp, self::MAX_LOGIN_ATTEMPTS * 2, self::LOGIN_WINDOW_SECONDS)) {
+            return true;
+        }
+
+        return false;
     }
 
-    private function recordFailedLogin(): void
+    private function recordFailedLogin(RateLimitRepository $rateLimits, string $normalizedUsername, string $clientIp): void
     {
-        $attempts = is_array($_SESSION['adminLoginAttempts'] ?? null) ? $_SESSION['adminLoginAttempts'] : [];
-        $attempts[] = time();
-        $_SESSION['adminLoginAttempts'] = $attempts;
+        try {
+            if ($normalizedUsername !== '') {
+                $rateLimits->recordHit('admin_login:user:' . $normalizedUsername, self::LOGIN_WINDOW_SECONDS);
+            }
+
+            if ($clientIp !== '') {
+                $rateLimits->recordHit('admin_login:ip:' . $clientIp, self::LOGIN_WINDOW_SECONDS);
+            }
+        } catch (RuntimeException $exception) {
+            error_log('Could not record failed admin login hit: ' . $exception->getMessage());
+        }
     }
 
     private function bugsReturnUrl(): string

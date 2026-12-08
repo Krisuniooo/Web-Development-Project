@@ -46,6 +46,15 @@ final class AdminAuthTest extends TestCase
         $this->assertSame(true, AdminAuth::validateNewCredentials('ab', 'ValidPass123!') !== null);
         $this->assertSame(true, AdminAuth::validateNewCredentials('bad name!', 'ValidPass123!') !== null);
         $this->assertSame(true, AdminAuth::validateNewCredentials('admin', 'short') !== null);
+        // Multi-byte short strings (10+ UTF-8 bytes but <10 characters) must be rejected
+        $this->assertSame(true, AdminAuth::validateNewCredentials('admin', '🔒🔒🔒') !== null);
+        $this->assertSame(true, AdminAuth::validateNewCredentials('admin', 'żółćęąśłó') !== null);
+        $this->assertSame(null, AdminAuth::validateNewCredentials('admin', 'żółćęąśłóń'));
+
+        // Oversized password (>maxPasswordBytes) returns false uniformly without hashing DoS
+        $oversized = str_repeat('x', AdminAuth::maxPasswordBytes() + 1);
+        $this->assertSame(false, AdminAuth::verifyPassword($oversized, null));
+        $this->assertSame(false, AdminAuth::verifyPassword($oversized, AdminAuth::hashPassword('ValidPass123!')));
 
         $h1 = AdminAuth::hashPassword('FirstPassword123!');
         $h2 = AdminAuth::hashPassword('SecondPassword123!');

@@ -54,6 +54,20 @@ final class RoutingTest extends TestCase
         $this->assertSame(null, RecordingController::$lastCall);
     }
 
+    public function testSchemeRelativeNonRootAndNulByteUrisAreRejected(): void
+    {
+        foreach ([
+            '//x/app/logs',
+            '//app/logs',
+            'http://example.com/app/logs',
+            'app/logs',
+            "/app/logs\0",
+        ] as $malformed) {
+            $this->assertSame(false, self::routing()->dispatch('GET', $malformed));
+            $this->assertSame(null, RecordingController::$lastCall);
+        }
+    }
+
     /** The same kinds of routes as in public/index.php, with a controller that only notes what ran. */
     private static function routing(): Routing
     {

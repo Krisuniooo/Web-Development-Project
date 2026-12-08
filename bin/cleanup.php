@@ -6,6 +6,7 @@ use App\Database;
 use App\Log;
 use App\Repository\BugReportRepository;
 use App\Repository\ModerationEventRepository;
+use App\Repository\RateLimitRepository;
 use App\Repository\ServerRepository;
 use App\Service\ImageUpload;
 
@@ -33,6 +34,7 @@ try {
 
     $expiredBugs = $bugRepo->deleteOlderThan(BugReportRepository::KEEP_DAYS);
     $events = $eventRepo->stripOlderThan(ModerationEventRepository::KEEP_CONTENT_DAYS);
+    (new RateLimitRepository($pdo))->pruneOlderThan();
 
     $screenshotPaths = array_values(array_unique([...$removedServerShots, ...$expiredBugs['screenshotPaths']]));
 

@@ -19,8 +19,10 @@ final class AdminAuth
 
     private const USERNAME_PATTERN = '/^[a-z0-9._-]{3,64}$/';
 
-    // Generated once per worker with the live algorithm and PHP cost so timing stays aligned across PHP upgrades
-    private static ?string $dummyHash = null;
+    // Precomputed hashes matching PHP 8.3 defaults (Argon2id m=65536,t=4,p=1; bcrypt cost=12) so unknown usernames
+    // run exactly one password_verify() per request instead of recomputing password_hash() + password_verify() (2x timing oracle).
+    private const DUMMY_ARGON2ID_HASH = '$argon2id$v=19$m=65536,t=4,p=1$bHBxUDk2U0RLWXQ0Si9MSA$dPMT09BnqFkrMj/s/6O4r3zJsWyaFk2MK63467/TaTw';
+    private const DUMMY_BCRYPT_HASH = '$2y$12$d2ibbAq6KBWbJnjusq87K.wluJhwy2fszx5dwMkIfdVEOcRoW0Ulu';
 
     public static function algorithm(): string|int
     {
@@ -44,6 +46,11 @@ final class AdminAuth
 
     public static function verifyPassword(string $plainPassword, ?string $storedHash): bool
     {
+        // Reject oversized payloads uniformly before hashing (no valid password can exceed maxPasswordBytes())
+        if (strlen($plainPassword) > self::maxPasswordBytes()) {
+            return false;
+        }
+
         if ($storedHash === null || $storedHash === '') {
             password_verify($plainPassword, self::dummyHash());
             return false;
@@ -85,12 +92,13 @@ final class AdminAuth
             );
         }
 
+        $chars = mb_strlen($password, 'UTF-8');
         $bytes = strlen($password);
         $maxBytes = self::maxPasswordBytes();
 
-        if ($bytes < self::MIN_PASSWORD_LENGTH || $bytes > $maxBytes) {
+        if ($chars < self::MIN_PASSWORD_LENGTH || $bytes > $maxBytes) {
             return sprintf(
-                'Password must be between %d and %d bytes.',
+                'Password must be at least %d characters and at most %d bytes.',
                 self::MIN_PASSWORD_LENGTH,
                 $maxBytes,
             );
@@ -101,6 +109,6 @@ final class AdminAuth
 
     private static function dummyHash(): string
     {
-        return self::$dummyHash ??= password_hash('chatwarden-timing-dummy', self::algorithm());
+        return defined('PASSWORD_ARGON2ID') ? self::DUMMY_ARGON2ID_HASH : self::DUMMY_BCRYPT_HASH;
     }
 }
