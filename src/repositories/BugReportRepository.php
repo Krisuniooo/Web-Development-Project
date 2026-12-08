@@ -9,7 +9,9 @@ use DateTimeImmutable;
 use PDO;
 use RuntimeException;
 
-/** Persistence for server-scoped bug reports (stores only a relative screenshot path, never binary file data). */
+/**
+ * Persistence for bug reports and admin read queries backed by the bug_report_overview and wrong_decision_events SQL views.
+ */
 final class BugReportRepository
 {
     public function __construct(private PDO $pdo)
@@ -30,7 +32,8 @@ final class BugReportRepository
              SELECT id, :reporter_id, :reporter_name, :title, :description, :screenshot_path
              FROM servers
              WHERE platform = :platform AND platform_server_id = :platform_server_id
-             RETURNING id, server_id, reporter_platform_id, reporter_name, title, description, screenshot_path, created_at",
+             RETURNING id, server_id, reporter_platform_id, reporter_name, title, description,
+                       screenshot_path, status, created_at, updated_at",
         );
         $statement->execute([
             'platform' => $platform,
@@ -48,6 +51,157 @@ final class BugReportRepository
             throw new RuntimeException('Server not found when saving bug report');
         }
 
+        return self::hydrate($row);
+    }
+
+    /**
+     * Lists bug reports across all servers via the bug_report_overview SQL view.
+     *
+     * @return list<BugReport>
+     */
+    public function findAll(?string $status = null, int $limit = 100): array
+    {
+        $hasStatus = $status !== null && in_array($status, BugReport::STATUSES, true);
+        $where = $hasStatus ? 'WHERE status = :status' : '';
+
+        $statement = $this->pdo->prepare(
+            "SELECT id, server_id, platform, server_name, reporter_platform_id, reporter_name,
+                    title, description, screenshot_path, status, created_at, updated_at
+             FROM bug_report_overview
+             $where
+             ORDER BY (status = 'open') DESC, created_at DESC, id DESC
+             LIMIT :limit",
+        );
+
+        if ($hasStatus) {
+            $statement->bindValue('status', $status);
+        }
+
+        $statement->bindValue('limit', max(1, min(200, $limit)), PDO::PARAM_INT);
+        $statement->execute();
+
+        return array_map(self::hydrate(...), $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /** @return array{all: int, open: int, resolved: int} */
+    public function countByStatus(): array
+    {
+        $counts = ['all' => 0, 'open' => 0, 'resolved' => 0];
+        $rows = $this->pdo->query('SELECT status, COUNT(*) AS total FROM bug_reports GROUP BY status')->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($rows as $row) {
+            $status = (string) ($row['status'] ?? '');
+            $total = (int) ($row['total'] ?? 0);
+
+            if (isset($counts[$status])) {
+                $counts[$status] = $total;
+            }
+
+            $counts['all'] += $total;
+        }
+
+        return $counts;
+    }
+
+    public function findById(int $id): ?BugReport
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT id, server_id, platform, server_name, reporter_platform_id, reporter_name,
+                    title, description, screenshot_path, status, created_at, updated_at
+             FROM bug_report_overview
+             WHERE id = :id',
+        );
+        $statement->execute(['id' => $id]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return is_array($row) ? self::hydrate($row) : null;
+    }
+
+    public function updateStatus(int $id, string $status): bool
+    {
+        if (!in_array($status, BugReport::STATUSES, true)) {
+            return false;
+        }
+
+        $statement = $this->pdo->prepare('UPDATE bug_reports SET status = :status WHERE id = :id');
+        $statement->execute(['status' => $status, 'id' => $id]);
+
+        return $statement->rowCount() > 0;
+    }
+
+    /** @return array{deleted: bool, screenshotPath: ?string} */
+    public function deleteById(int $id): array
+    {
+        $statement = $this->pdo->prepare('DELETE FROM bug_reports WHERE id = :id RETURNING screenshot_path');
+        $statement->execute(['id' => $id]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        if (!is_array($row)) {
+            return ['deleted' => false, 'screenshotPath' => null];
+        }
+
+        return [
+            'deleted' => true,
+            'screenshotPath' => is_string($row['screenshot_path']) ? $row['screenshot_path'] : null,
+        ];
+    }
+
+    /**
+     * Reads wrong-decision moderation events via the wrong_decision_events SQL view for /admin?tab=flagged.
+     *
+     * @return list<array{
+     *     id: int, platform: string, serverName: string, channelName: string, language: string,
+     *     category: string, level: string, model: string, action: string, content: ?string,
+     *     score: ?float, authorName: ?string, createdAt: ?DateTimeImmutable, markedWrongAt: ?DateTimeImmutable
+     * }>
+     */
+    public function findWrongDecisions(?string $category = null, int $limit = 100): array
+    {
+        $hasCategory = $category !== null && $category !== '';
+        $where = $hasCategory ? 'WHERE category::text = :category' : '';
+
+        $statement = $this->pdo->prepare(
+            "SELECT id, platform, server_name, channel_name, language, category, level, model,
+                    action, content, score, author_name, created_at, marked_wrong_at
+             FROM wrong_decision_events
+             $where
+             ORDER BY marked_wrong_at DESC NULLS LAST, id DESC
+             LIMIT :limit",
+        );
+
+        if ($hasCategory) {
+            $statement->bindValue('category', $category);
+        }
+
+        $statement->bindValue('limit', max(1, min(200, $limit)), PDO::PARAM_INT);
+        $statement->execute();
+
+        return array_map(static fn(array $row): array => [
+            'id' => (int) $row['id'],
+            'platform' => (string) $row['platform'],
+            'serverName' => (string) $row['server_name'],
+            'channelName' => (string) $row['channel_name'],
+            'language' => (string) $row['language'],
+            'category' => (string) $row['category'],
+            'level' => (string) $row['level'],
+            'model' => (string) $row['model'],
+            'action' => (string) $row['action'],
+            'content' => is_string($row['content'] ?? null) ? $row['content'] : null,
+            'score' => $row['score'] !== null ? (float) $row['score'] : null,
+            'authorName' => is_string($row['author_name'] ?? null) ? $row['author_name'] : null,
+            'createdAt' => is_string($row['created_at'] ?? null) ? new DateTimeImmutable($row['created_at']) : null,
+            'markedWrongAt' => is_string($row['marked_wrong_at'] ?? null) ? new DateTimeImmutable($row['marked_wrong_at']) : null,
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public function countWrongDecisions(): int
+    {
+        return (int) $this->pdo->query('SELECT COUNT(*) FROM wrong_decision_events')->fetchColumn();
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function hydrate(array $row): BugReport
+    {
         return new BugReport(
             id: (int) $row['id'],
             serverId: (int) $row['server_id'],
@@ -56,7 +210,11 @@ final class BugReportRepository
             title: (string) $row['title'],
             description: (string) $row['description'],
             screenshotPath: is_string($row['screenshot_path']) ? $row['screenshot_path'] : null,
-            createdAt: is_string($row['created_at']) ? new DateTimeImmutable($row['created_at']) : null,
+            createdAt: is_string($row['created_at'] ?? null) ? new DateTimeImmutable($row['created_at']) : null,
+            status: is_string($row['status'] ?? null) ? $row['status'] : BugReport::STATUS_OPEN,
+            platform: is_string($row['platform'] ?? null) ? $row['platform'] : null,
+            serverName: is_string($row['server_name'] ?? null) ? $row['server_name'] : null,
+            updatedAt: is_string($row['updated_at'] ?? null) ? new DateTimeImmutable($row['updated_at']) : null,
         );
     }
 }
