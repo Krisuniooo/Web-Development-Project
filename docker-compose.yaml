@@ -55,6 +55,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # the only service that may write the code folder: composer writes the autoloader into vendor/
     volumes:
       - .:/app
     networks:
@@ -75,8 +76,10 @@ services:
       timeout: 3s
       retries: 3
       start_period: 5s
+    # the code is read-only, so a bug in the web app cannot change it; only the uploads volume is writable.
+    # storage/uploads/ is kept in git, since Docker cannot create that mount point inside a read-only folder
     volumes:
-      - .:/app
+      - .:/app:ro
       - uploads-data:/app/storage/uploads
     networks:
       - pg-network
@@ -95,7 +98,7 @@ services:
     # starts again after a crash, but not when the bot stops on purpose
     restart: on-failure
     volumes:
-      - .:/app
+      - .:/app:ro
     networks:
       - pg-network
 
@@ -114,7 +117,7 @@ services:
     # starts again after a crash, but not when the bot stops on purpose
     restart: on-failure
     volumes:
-      - .:/app
+      - .:/app:ro
     networks:
       - pg-network
 
@@ -133,7 +136,7 @@ services:
     init: true
     restart: on-failure
     volumes:
-      - .:/app
+      - .:/app:ro
       - uploads-data:/app/storage/uploads
     networks:
       - pg-network

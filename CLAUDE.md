@@ -47,7 +47,7 @@ ChatWarden: bot moderujący czat na Discordzie i Twitchu oraz dwujęzyczny (PL/E
   node tests/e2e/run.mjs
   docker compose -p chatwarden-test -f docker-compose.test.yaml down -v
   ```
-- Nowy folder z namespace dopisz do `autoload.psr-4` w `composer.json` i uruchom `docker compose exec -T php composer dump-autoload`.
+- Nowy folder z namespace dopisz do `autoload.psr-4` w `composer.json` i uruchom `docker compose run --rm migrate composer dump-autoload` (kontenery `php`, botów i `cron` mają kod tylko do odczytu; zapisywać może tylko `migrate`).
 - Po zmianie trasy sprawdź poprawny adres i odpowiedź 404.
 - Przed zakończeniem pokaż `git diff` i podsumuj zmienione pliki.
 

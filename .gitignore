@@ -5,4 +5,8 @@
 vendor/
 node_modules/
 docker/data/
-storage/
+# uploaded files stay out of git, but storage/uploads/ itself is kept: the containers mount a volume there
+storage/*
+!storage/uploads/
+storage/uploads/*
+!storage/uploads/.gitkeep
