@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests;
 
+use App\Controller\AdminController;
 use App\Service\AdminAuth;
 
 /** Unit tests for standalone /admin password hashing, bcrypt >72-byte protection, rehash, and username policy. */
@@ -59,5 +60,36 @@ final class AdminAuthTest extends TestCase
         $h1 = AdminAuth::hashPassword('FirstPassword123!');
         $h2 = AdminAuth::hashPassword('SecondPassword123!');
         $this->assertSame(false, AdminAuth::sessionFingerprint($h1) === AdminAuth::sessionFingerprint($h2));
+    }
+
+    public function testFailedLoginsFromOneIpCannotLockTheUsernameOutForOtherIps(): void
+    {
+        $attacker = AdminController::loginRateLimitBuckets('admin', '203.0.113.5');
+        $realAdmin = AdminController::loginRateLimitBuckets('admin', '198.51.100.7');
+
+        // no bucket is shared, so the attacker's failures never count against the real administrator
+        $this->assertSame([], array_intersect_key($attacker, $realAdmin));
+        $this->assertSame(2, count($attacker));
+    }
+
+    public function testOneIpSharesItsBucketAcrossUsernames(): void
+    {
+        $first = AdminController::loginRateLimitBuckets('admin', '203.0.113.5');
+        $second = AdminController::loginRateLimitBuckets('operator', '203.0.113.5');
+
+        // only the IP's own bucket, which caps guessing many usernames from one address
+        $this->assertSame(1, count(array_intersect_key($first, $second)));
+    }
+
+    public function testLoginRateLimitNormalizesTheUsernameAndSkipsImpossibleOnes(): void
+    {
+        $this->assertSame(
+            AdminController::loginRateLimitBuckets('admin', '203.0.113.5'),
+            AdminController::loginRateLimitBuckets('  Admin ', '203.0.113.5'),
+        );
+
+        // a username no account can have, such as a huge one, never becomes a bucket name: only the IP counts
+        $this->assertSame(['admin_login:ip:203.0.113.5'], array_keys(AdminController::loginRateLimitBuckets(str_repeat('a', 5000), '203.0.113.5')));
+        $this->assertSame(['admin_login:ip:203.0.113.5'], array_keys(AdminController::loginRateLimitBuckets('bad name!', '203.0.113.5')));
     }
 }

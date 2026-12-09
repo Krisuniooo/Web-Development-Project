@@ -24,8 +24,12 @@ final class AdminController extends AppController
 {
     private const ADMIN_URL = '/admin';
     private const LOGIN_URL = '/admin/login';
+    // failed logins allowed in LOGIN_WINDOW_SECONDS for one username from one IP, and for one IP across all usernames
     private const MAX_LOGIN_ATTEMPTS = 5;
+    private const MAX_LOGIN_ATTEMPTS_PER_IP = 10;
     private const LOGIN_WINDOW_SECONDS = 60;
+    private const USER_IP_BUCKET = 'admin_login:user_ip:';
+    private const IP_BUCKET = 'admin_login:ip:';
     private const MAX_SESSION_SECONDS = 12 * 3600;
     private const LIST_LIMIT = 100;
 
@@ -70,15 +74,15 @@ final class AdminController extends AppController
         }
 
         $username = trim((string) ($_POST['username'] ?? ''));
-        $normalizedUsername = AdminAuth::normalizeUsername($username);
         $password = (string) ($_POST['password'] ?? '');
         $clientIp = is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : '';
+        $rateLimitBuckets = self::loginRateLimitBuckets($username, $clientIp);
 
         try {
             $pdo = $this->database();
             $rateLimits = new RateLimitRepository($pdo);
 
-            if ($this->isLoginRateLimited($rateLimits, $normalizedUsername, $clientIp)) {
+            if ($this->isLoginRateLimited($rateLimits, $rateLimitBuckets)) {
                 $_SESSION['adminLoginError'] = 'admin.login.rate_limit';
                 $this->redirect(self::LOGIN_URL);
             }
@@ -93,14 +97,17 @@ final class AdminController extends AppController
 
         // always run verifyPassword (even on unknown username) so response time does not leak account existence
         if (!AdminAuth::verifyPassword($password, $account?->getPasswordHash()) || $account === null) {
-            $this->recordFailedLogin($rateLimits, $normalizedUsername, $clientIp);
+            $this->recordFailedLogin($rateLimits, $rateLimitBuckets);
             $_SESSION['adminLoginError'] = 'admin.login.invalid';
             $this->redirect(self::LOGIN_URL);
         }
 
+        // the typos before this login no longer count for this username and IP; the IP's own count stays
         try {
-            if ($normalizedUsername !== '') {
-                $rateLimits->clearBucket('admin_login:user:' . $normalizedUsername);
+            foreach (array_keys($rateLimitBuckets) as $bucket) {
+                if (str_starts_with($bucket, self::USER_IP_BUCKET)) {
+                    $rateLimits->clearBucket($bucket);
+                }
             }
         } catch (RuntimeException) {
         }
@@ -432,28 +439,48 @@ final class AdminController extends AppController
         return $admin;
     }
 
-    private function isLoginRateLimited(RateLimitRepository $rateLimits, string $normalizedUsername, string $clientIp): bool
+    /**
+     * The rate-limit buckets a failed login counts against, each with the most failures it allows in
+     * LOGIN_WINDOW_SECONDS. A username counts only together with the IP the attempt came from, so someone guessing
+     * from one address cannot lock the real administrator out of every other one; the IP alone caps guessing across
+     * usernames. A username no account can have gets no bucket, so arbitrary input never becomes a bucket name.
+     *
+     * @return array<string, int> bucket => most failures allowed
+     */
+    public static function loginRateLimitBuckets(string $username, string $clientIp): array
     {
-        if ($normalizedUsername !== '' && $rateLimits->isLimited('admin_login:user:' . $normalizedUsername, self::MAX_LOGIN_ATTEMPTS, self::LOGIN_WINDOW_SECONDS)) {
-            return true;
+        $buckets = [];
+
+        if (AdminAuth::isValidUsername($username)) {
+            // the IP first: it never contains "|", so the two parts cannot run into each other
+            $buckets[self::USER_IP_BUCKET . $clientIp . '|' . AdminAuth::normalizeUsername($username)] = self::MAX_LOGIN_ATTEMPTS;
         }
 
-        if ($clientIp !== '' && $rateLimits->isLimited('admin_login:ip:' . $clientIp, self::MAX_LOGIN_ATTEMPTS * 2, self::LOGIN_WINDOW_SECONDS)) {
-            return true;
+        if ($clientIp !== '') {
+            $buckets[self::IP_BUCKET . $clientIp] = self::MAX_LOGIN_ATTEMPTS_PER_IP;
+        }
+
+        return $buckets;
+    }
+
+    /** @param array<string, int> $buckets from loginRateLimitBuckets() */
+    private function isLoginRateLimited(RateLimitRepository $rateLimits, array $buckets): bool
+    {
+        foreach ($buckets as $bucket => $maxFailures) {
+            if ($rateLimits->isLimited($bucket, $maxFailures, self::LOGIN_WINDOW_SECONDS)) {
+                return true;
+            }
         }
 
         return false;
     }
 
-    private function recordFailedLogin(RateLimitRepository $rateLimits, string $normalizedUsername, string $clientIp): void
+    /** @param array<string, int> $buckets from loginRateLimitBuckets() */
+    private function recordFailedLogin(RateLimitRepository $rateLimits, array $buckets): void
     {
         try {
-            if ($normalizedUsername !== '') {
-                $rateLimits->recordHit('admin_login:user:' . $normalizedUsername, self::LOGIN_WINDOW_SECONDS);
-            }
-
-            if ($clientIp !== '') {
-                $rateLimits->recordHit('admin_login:ip:' . $clientIp, self::LOGIN_WINDOW_SECONDS);
+            foreach (array_keys($buckets) as $bucket) {
+                $rateLimits->recordHit($bucket, self::LOGIN_WINDOW_SECONDS);
             }
         } catch (RuntimeException $exception) {
             error_log('Could not record failed admin login hit: ' . $exception->getMessage());
