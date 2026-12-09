@@ -9,6 +9,7 @@ use App\Discord\DiscordBotClient;
 use App\Discord\DiscordChannels;
 use App\Discord\DiscordClient;
 use App\Discord\DiscordPermissions;
+use App\Log;
 use App\Mail\SmtpClient;
 use App\Model\Channel;
 use App\Model\ChannelRule;
@@ -140,13 +141,13 @@ final class PanelController extends AbstractPanelController
             $notice = $this->access()->lastFailure() === ServerAccess::FAILURE_UNREACHABLE
                 ? 'access.platform_unreachable'
                 : 'servers.connect_error';
-            $_SESSION['notice'] = ['text' => $notice, 'isError' => true];
+            $this->notice($notice, isError: true);
             $this->redirect('/app/servers');
         }
 
         // without the bot's account there is nobody to make a moderator, and the channel would not be moderated
         if (!$this->isBotReady($user['platform'])) {
-            $_SESSION['notice'] = ['text' => 'connect.no_bot', 'isError' => true];
+            $this->notice('connect.no_bot', isError: true);
             $this->redirect('/app/servers');
         }
 
@@ -207,7 +208,7 @@ final class PanelController extends AbstractPanelController
 
                 $isConnected = true;
             } catch (RuntimeException $exception) {
-                error_log('Panel could not connect a server: ' . strtok($exception->getMessage(), "\n"));
+                Log::error('Panel could not connect a server', $exception);
             }
         }
 
@@ -220,13 +221,13 @@ final class PanelController extends AbstractPanelController
             $notice = $this->access()->lastFailure() === ServerAccess::FAILURE_UNREACHABLE
                 ? 'access.platform_unreachable'
                 : 'servers.connect_error';
-            $_SESSION['notice'] = ['text' => $notice, 'isError' => true];
+            $this->notice($notice, isError: true);
             $this->redirect('/app/servers');
         }
 
         $this->access()->choose($user, $server['id']);
         [$text, $isError] = self::MODERATOR_NOTICES[$result['moderator'] ?? ''] ?? self::MODERATOR_NOTICES['failed'];
-        $_SESSION['notice'] = ['text' => $text, 'isError' => $isError];
+        $this->notice($text, $isError);
 
         // the chat's page tells how to add the bot by hand, for when that is needed
         $this->redirect('/app/channels');
@@ -328,7 +329,7 @@ final class PanelController extends AbstractPanelController
             // the ids start at 1, so a smaller one is not looked up
             $found = $id < 1 ? null : (new ModerationEventRepository($this->database()))->findWithServer($id);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the event: ' . strtok($exception->getMessage(), "\n"));
+            Log::error('Panel could not read the event', $exception);
             $this->renderSection('logs', $user, $managedServer, ['logEvent' => null], view: 'log-event');
             return;
         }
@@ -528,7 +529,7 @@ final class PanelController extends AbstractPanelController
                 'authors' => $this->withAvatars($platform, $events->topAuthors($platform, $serverId, $days, self::TOP_AUTHORS)),
             ];
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the overview: ' . $exception->getMessage());
+            Log::error('Panel could not read the overview', $exception);
         }
 
         // all database queries and session writes for this page are done: release both before pinging the models,
@@ -604,7 +605,7 @@ final class PanelController extends AbstractPanelController
                 $channels[] = ['channel' => $channel, 'rules' => $rules];
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the rules: ' . $exception->getMessage());
+            Log::error('Panel could not read the rules', $exception);
             $channels = null;
         }
 
@@ -624,7 +625,7 @@ final class PanelController extends AbstractPanelController
         try {
             return (new ServiceStatusRepository($this->database()))->isAlive(ServiceStatusRepository::bot($platform));
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the bot status: ' . $exception->getMessage());
+            Log::error('Panel could not read the bot status', $exception);
 
             return null;
         }
@@ -649,7 +650,7 @@ final class PanelController extends AbstractPanelController
                 $this->access()->channelPermissions($serverId),
             );
         } catch (RuntimeException $exception) {
-            error_log('Panel could not check Discord channel permissions: ' . strtok($exception->getMessage(), "\n"));
+            Log::error('Panel could not check Discord channel permissions', $exception);
 
             return [];
         }
@@ -661,7 +662,7 @@ final class PanelController extends AbstractPanelController
         try {
             return (new BotAccountRepository($this->database()))->findIdentity($platform) !== null;
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the bot account: ' . $exception->getMessage());
+            Log::error('Panel could not read the bot account', $exception);
 
             return false;
         }
@@ -680,7 +681,7 @@ final class PanelController extends AbstractPanelController
         try {
             return (new BotAccountRepository($this->database()))->findName($platform);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the name of the bot account: ' . $exception->getMessage());
+            Log::error('Panel could not read the name of the bot account', $exception);
 
             return null;
         }
@@ -696,7 +697,7 @@ final class PanelController extends AbstractPanelController
         try {
             return (new ServerRepository($this->database()))->findReportSettings($platform, $serverId);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read weekly report settings: ' . $exception->getMessage());
+            Log::error('Panel could not read weekly report settings', $exception);
 
             return null;
         }
@@ -715,7 +716,7 @@ final class PanelController extends AbstractPanelController
         try {
             return (new ServerRepository($this->database()))->findBotIsModerator($platform, $serverId);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read whether the bot is a moderator: ' . $exception->getMessage());
+            Log::error('Panel could not read whether the bot is a moderator', $exception);
 
             return null;
         }
@@ -740,7 +741,7 @@ final class PanelController extends AbstractPanelController
         try {
             $saved = (new ServerRepository($this->database()))->findExemptions($platform, $serverId);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the exemptions: ' . $exception->getMessage());
+            Log::error('Panel could not read the exemptions', $exception);
             $saved = null;
         }
 
@@ -751,7 +752,7 @@ final class PanelController extends AbstractPanelController
         try {
             $roles = $this->access()->roles($serverId);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the roles from Discord: ' . $exception->getMessage());
+            Log::error('Panel could not read the roles from Discord', $exception);
 
             return ['admins' => $saved['admins'], 'roles' => null];
         }
@@ -824,7 +825,7 @@ final class PanelController extends AbstractPanelController
                 isset($filters['wrong']),
             );
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the events: ' . $exception->getMessage());
+            Log::error('Panel could not read the events', $exception);
         }
 
         $page = $events === null ? null : array_slice($events, 0, self::LOG_PAGE_SIZE);
@@ -857,7 +858,7 @@ final class PanelController extends AbstractPanelController
         try {
             $channels = (new ChannelRepository($this->database()))->findForServer($platform, $serverId);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the channels: ' . $exception->getMessage());
+            Log::error('Panel could not read the channels', $exception);
 
             return null;
         }
@@ -903,7 +904,7 @@ final class PanelController extends AbstractPanelController
         try {
             $channels = $this->access()->availableChannels($serverId, $connected);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the channels from Discord: ' . $exception->getMessage());
+            Log::error('Panel could not read the channels from Discord', $exception);
             $channels = null;
         }
 
@@ -937,7 +938,7 @@ final class PanelController extends AbstractPanelController
                 try {
                     $url = DiscordBotClient::fromEnvironment()->fetchAvatarUrl($author['id']);
                 } catch (RuntimeException $exception) {
-                    error_log('Panel could not read the picture of an author: ' . strtok($exception->getMessage(), "\n"));
+                    Log::error('Panel could not read the picture of an author', $exception);
                     $url = null;
                     // a user Discord does not know is an answer; anything else means Discord may not answer the rest either
                     $isDiscordDown = $exception->getCode() !== 404;
@@ -983,7 +984,7 @@ final class PanelController extends AbstractPanelController
             $history = (new ModerationEventRepository($this->database()))
                 ->topAuthors($platform, $serverId, self::AUTHOR_HISTORY_DAYS, 1, $id)[0] ?? null;
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the author history: ' . strtok($exception->getMessage(), "\n"));
+            Log::error('Panel could not read the author history', $exception);
             $history = null;
         }
         $platforms = Config::load('platforms');
@@ -1019,7 +1020,7 @@ final class PanelController extends AbstractPanelController
             $language = (new ChannelRepository($this->database()))->firstLanguage($platform, $serverId);
         } catch (RuntimeException $exception) {
             // the box still works, only with the page's language chosen
-            error_log('Panel could not read the channel language: ' . $exception->getMessage());
+            Log::error('Panel could not read the channel language', $exception);
             $language = null;
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Log;
 use App\Moderation\MessageClassifier;
 use App\Repository\RateLimitRepository;
 use App\Service\ServerAccess;
@@ -101,7 +102,7 @@ final class MessageCheckController extends AbstractPanelController
                 self::LIMIT_SECONDS,
             );
         } catch (RuntimeException $exception) {
-            error_log('Panel could not check message-check rate limit: ' . $exception->getMessage());
+            Log::error('Panel could not check message-check rate limit', $exception);
             $this->json(['error' => $lang->text('check.error.unexpected')], 503);
             return;
         }
@@ -120,7 +121,7 @@ final class MessageCheckController extends AbstractPanelController
         try {
             $scores = $classifier->scores($text, $language);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not check a message: ' . $exception->getMessage());
+            Log::error('Panel could not check a message', $exception);
             $this->json(['error' => $lang->text('check.error.model')], 503);
             return;
         }

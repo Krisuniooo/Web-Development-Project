@@ -269,6 +269,12 @@ abstract class AppController
         exit;
     }
 
+    /** Shows $text, a key of config/lang, once on the next page of the panel: as an error, or as a confirmation. */
+    protected function notice(string $text, bool $isError = false): void
+    {
+        $_SESSION['notice'] = ['text' => $text, 'isError' => $isError];
+    }
+
     protected function render(string $template, array $variables = []): void
     {
         $viewsPath = dirname(__DIR__, 2) . '/public/views';

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Log;
 use App\Repository\BugReportRepository;
 use App\Service\ImageUpload;
 use RuntimeException;
@@ -39,12 +40,12 @@ final class BugReportController extends AbstractPanelController
         $descriptionLength = mb_strlen($description);
 
         if ($titleLength < self::MIN_TITLE || $titleLength > self::MAX_TITLE) {
-            $_SESSION['notice'] = ['text' => 'bugs.error.title', 'isError' => true];
+            $this->notice('bugs.error.title', isError: true);
             $this->redirect($returnTo);
         }
 
         if ($descriptionLength < self::MIN_DESCRIPTION || $descriptionLength > self::MAX_DESCRIPTION) {
-            $_SESSION['notice'] = ['text' => 'bugs.error.description', 'isError' => true];
+            $this->notice('bugs.error.description', isError: true);
             $this->redirect($returnTo);
         }
 
@@ -56,14 +57,14 @@ final class BugReportController extends AbstractPanelController
 
             // Check per-server daily quota BEFORE decoding or storing any uploaded screenshot
             if ($repository->countRecentForServer($user['platform'], $managedServer['id'], 24) >= self::MAX_PER_SERVER_PER_DAY) {
-                $_SESSION['notice'] = ['text' => 'bugs.error.rate_limit', 'isError' => true];
+                $this->notice('bugs.error.rate_limit', isError: true);
                 $this->redirect($returnTo);
             }
 
             $upload = $uploader->storeUploaded(is_array($_FILES['screenshot'] ?? null) ? $_FILES['screenshot'] : []);
 
             if ($upload['error'] !== null) {
-                $_SESSION['notice'] = ['text' => $upload['error'], 'isError' => true];
+                $this->notice($upload['error'], isError: true);
                 $this->redirect($returnTo);
             }
 
@@ -83,16 +84,16 @@ final class BugReportController extends AbstractPanelController
 
             if ($created === null) {
                 $uploader->delete($screenshotPath);
-                $_SESSION['notice'] = ['text' => 'bugs.error.rate_limit', 'isError' => true];
+                $this->notice('bugs.error.rate_limit', isError: true);
                 $this->redirect($returnTo);
             }
 
-            $_SESSION['notice'] = ['text' => 'bugs.created', 'isError' => false];
+            $this->notice('bugs.created');
         } catch (RuntimeException $exception) {
             // never leave an orphaned file behind if inserting the database row failed
             $uploader->delete($screenshotPath);
-            error_log('Panel could not save bug report: ' . $exception->getMessage());
-            $_SESSION['notice'] = ['text' => 'bugs.error.save', 'isError' => true];
+            Log::error('Panel could not save bug report', $exception);
+            $this->notice('bugs.error.save', isError: true);
         }
 
         $this->redirect($returnTo);

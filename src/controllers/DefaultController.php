@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Config;
 use App\Database;
 use App\Lang;
+use App\Log;
 use App\Mail\SmtpClient;
 use App\Moderation\MessageClassifier;
 use App\Repository\ServerRepository;
@@ -67,7 +68,7 @@ final class DefaultController extends AppController
                 $verified = (new ServerRepository((new Database())->connect()))
                     ->verifyReportEmailByTokenHash(hash('sha256', $token));
             } catch (RuntimeException $exception) {
-                error_log('Could not verify weekly report email: ' . strtok($exception->getMessage(), "\n"));
+                Log::error('Could not verify weekly report email', $exception);
             }
         }
 
@@ -282,7 +283,7 @@ final class DefaultController extends AppController
             $repository = null;
             $pdo = null;
         } catch (RuntimeException $exception) {
-            error_log('Status page could not read the database: ' . strtok($exception->getMessage(), "\n"));
+            Log::error('Status page could not read the database', $exception);
             $isDatabaseReady = false;
             $bots = [];
 

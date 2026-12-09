@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Discord\DiscordBotClient;
+use App\Log;
 use App\Model\Channel;
 use App\Repository\ServerRepository;
 use App\Twitch\TwitchClient;
@@ -124,7 +125,7 @@ final class ServerAccess
         try {
             return TwitchClient::fromEnvironment()->fetchChannelLanguage($this->platformToken(), $serverId);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not read the language of a channel: ' . $exception->getMessage());
+            Log::error('Panel could not read the language of a channel', $exception);
 
             return null;
         }
@@ -146,7 +147,7 @@ final class ServerAccess
         try {
             return (new ServerRepository(($this->database)()))->findActiveIds($platform, $serverIds);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not check which servers have the bot: ' . $exception->getMessage());
+            Log::error('Panel could not check which servers have the bot', $exception);
 
             return [];
         }
@@ -234,7 +235,7 @@ final class ServerAccess
         } catch (RuntimeException $exception) {
             // without an answer nobody gets in, but the server stays on the list for when the platform answers again;
             // drop any earlier viewing cache so the redirect back to /app/servers shows the outage banner immediately
-            error_log('Panel could not check the access to a server: ' . strtok($exception->getMessage(), "\n"));
+            Log::error('Panel could not check the access to a server', $exception);
             unset($_SESSION['accessCheck']);
 
             // a user's token Twitch no longer takes cannot answer later either, so end the login and tell the user why

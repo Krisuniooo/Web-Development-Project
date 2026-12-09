@@ -96,7 +96,7 @@ abstract class AbstractPanelController extends AppController
         }
 
         if ($failure === ServerAccess::FAILURE_UNREACHABLE) {
-            $_SESSION['notice'] = ['text' => 'access.platform_unreachable', 'isError' => true];
+            $this->notice('access.platform_unreachable', isError: true);
         }
 
         $this->redirect('/app/servers');

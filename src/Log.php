@@ -4,11 +4,25 @@ declare(strict_types=1);
 
 namespace App;
 
-/** The log of the processes in bin/, such as the bot: the standard output, which Docker keeps. */
+use Throwable;
+
+/**
+ * The logs, which Docker keeps: line() writes to the standard output of the processes in bin/, such as the bot;
+ * error() writes to the PHP error log of the web app and its services.
+ */
 final class Log
 {
     public static function line(string $message): void
     {
         echo date('Y-m-d H:i:s') . " $message\n";
+    }
+
+    /**
+     * What failed and why, as "$context: reason". Only the first line of the reason: a database error can quote
+     * a saved row on the lines after it, such as an email address or a chat message, which must not reach the log.
+     */
+    public static function error(string $context, Throwable $error): void
+    {
+        error_log($context . ': ' . strtok($error->getMessage(), "\n"));
     }
 }

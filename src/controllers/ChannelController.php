@@ -10,6 +10,7 @@ use App\Mail\WeeklyReport;
 use App\Model\Channel;
 use App\Model\ChannelRule;
 use App\Discord\DiscordClient;
+use App\Log;
 use App\Repository\ChannelRepository;
 use App\Repository\ModerationEventRepository;
 use App\Repository\ServerRepository;
@@ -57,7 +58,7 @@ final class ChannelController extends AbstractPanelController
                 $savedChannelId = $channel->getId();
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not save the channel language: ' . $exception->getMessage());
+            Log::error('Panel could not save the channel language', $exception);
         }
 
         if ($savedChannelId !== null) {
@@ -65,7 +66,7 @@ final class ChannelController extends AbstractPanelController
             $_SESSION['savedChannelId'] = $savedChannelId;
             $_SESSION['savedField'] = 'language';
         } else {
-            $_SESSION['notice'] = ['text' => 'channels.save_error', 'isError' => true];
+            $this->notice('channels.save_error', isError: true);
         }
 
         $this->redirect('/app/channels');
@@ -89,12 +90,14 @@ final class ChannelController extends AbstractPanelController
                 $isSaved = true;
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not save the channel status: ' . $exception->getMessage());
+            Log::error('Panel could not save the channel status', $exception);
         }
 
-        $_SESSION['notice'] = $isSaved
-            ? ['text' => $status === Channel::STATUS_PAUSED ? 'channels.paused' : 'channels.resumed', 'isError' => false]
-            : ['text' => 'channels.status_error', 'isError' => true];
+        if ($isSaved) {
+            $this->notice($status === Channel::STATUS_PAUSED ? 'channels.paused' : 'channels.resumed');
+        } else {
+            $this->notice('channels.status_error', isError: true);
+        }
 
         $this->redirect('/app/channels');
     }
@@ -121,7 +124,7 @@ final class ChannelController extends AbstractPanelController
                 $savedChannelId = $channel->getId();
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not save the channel model: ' . $exception->getMessage());
+            Log::error('Panel could not save the channel model', $exception);
         }
 
         if ($savedChannelId !== null) {
@@ -129,7 +132,7 @@ final class ChannelController extends AbstractPanelController
             $_SESSION['savedChannelId'] = $savedChannelId;
             $_SESSION['savedField'] = 'model';
         } else {
-            $_SESSION['notice'] = ['text' => 'models.save_error', 'isError' => true];
+            $this->notice('models.save_error', isError: true);
         }
 
         $this->redirect('/app/channels');
@@ -176,12 +179,10 @@ final class ChannelController extends AbstractPanelController
                 }
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not connect a channel: ' . $exception->getMessage());
+            Log::error('Panel could not connect a channel', $exception);
         }
 
-        $_SESSION['notice'] = $isConnected
-            ? ['text' => 'channels.connected', 'isError' => false]
-            : ['text' => 'channels.connect_error', 'isError' => true];
+        $this->notice($isConnected ? 'channels.connected' : 'channels.connect_error', isError: !$isConnected);
 
         $this->redirect('/app/channels');
     }
@@ -216,12 +217,10 @@ final class ChannelController extends AbstractPanelController
                 }
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not change a channel: ' . $exception->getMessage());
+            Log::error('Panel could not change a channel', $exception);
         }
 
-        $_SESSION['notice'] = $isChanged
-            ? ['text' => 'channels.changed', 'isError' => false]
-            : ['text' => 'channels.change_error', 'isError' => true];
+        $this->notice($isChanged ? 'channels.changed' : 'channels.change_error', isError: !$isChanged);
 
         $this->redirect('/app/channels');
     }
@@ -250,12 +249,10 @@ final class ChannelController extends AbstractPanelController
                 $isDisconnected = true;
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not disconnect a channel: ' . strtok($exception->getMessage(), "\n"));
+            Log::error('Panel could not disconnect a channel', $exception);
         }
 
-        $_SESSION['notice'] = $isDisconnected
-            ? ['text' => 'channels.disconnected', 'isError' => false]
-            : ['text' => 'channels.disconnect_error', 'isError' => true];
+        $this->notice($isDisconnected ? 'channels.disconnected' : 'channels.disconnect_error', isError: !$isDisconnected);
 
         $this->redirect($isDisconnected && $isServerChat ? '/app/servers' : '/app/channels');
     }
@@ -293,14 +290,14 @@ final class ChannelController extends AbstractPanelController
                 $savedChannelId = $channel->getId();
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not save the rules: ' . $exception->getMessage());
+            Log::error('Panel could not save the rules', $exception);
         }
 
         if ($savedChannelId !== null) {
             // the channel's own button shows it, so no notice
             $_SESSION['savedChannelId'] = $savedChannelId;
         } else {
-            $_SESSION['notice'] = ['text' => 'limits.save_error', 'isError' => true];
+            $this->notice('limits.save_error', isError: true);
         }
 
         $this->redirect('/app/limits');
@@ -322,12 +319,14 @@ final class ChannelController extends AbstractPanelController
                 $isSaved = true;
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not save the exemption of administrators: ' . $exception->getMessage());
+            Log::error('Panel could not save the exemption of administrators', $exception);
         }
 
-        $_SESSION['notice'] = $isSaved
-            ? ['text' => $isExempt ? 'exemptions.admins_on' : 'exemptions.admins_off', 'isError' => false]
-            : ['text' => 'exemptions.save_error', 'isError' => true];
+        if ($isSaved) {
+            $this->notice($isExempt ? 'exemptions.admins_on' : 'exemptions.admins_off');
+        } else {
+            $this->notice('exemptions.save_error', isError: true);
+        }
 
         $this->redirect(self::EXEMPTIONS_URL);
     }
@@ -358,12 +357,12 @@ final class ChannelController extends AbstractPanelController
                 $isSaved = true;
             }
         } catch (RuntimeException $exception) {
-            error_log('Panel could not save an exempt role: ' . $exception->getMessage());
+            Log::error('Panel could not save an exempt role', $exception);
         }
 
         // the list shows the change itself, so only a failure gets a notice
         if (!$isSaved) {
-            $_SESSION['notice'] = ['text' => 'exemptions.save_error', 'isError' => true];
+            $this->notice('exemptions.save_error', isError: true);
         }
 
         $this->redirect(self::EXEMPTIONS_URL);
@@ -389,13 +388,15 @@ final class ChannelController extends AbstractPanelController
                     $isWrong,
                 );
             } catch (RuntimeException $exception) {
-                error_log('Panel could not save event feedback: ' . $exception->getMessage());
+                Log::error('Panel could not save event feedback', $exception);
             }
         }
 
-        $_SESSION['notice'] = $isSaved
-            ? ['text' => $isWrong ? 'logs.feedback.marked' : 'logs.feedback.unmarked', 'isError' => false]
-            : ['text' => 'logs.feedback.error', 'isError' => true];
+        if ($isSaved) {
+            $this->notice($isWrong ? 'logs.feedback.marked' : 'logs.feedback.unmarked');
+        } else {
+            $this->notice('logs.feedback.error', isError: true);
+        }
 
         $this->redirect(self::safeLogsBack($_POST['back'] ?? null));
     }
@@ -417,11 +418,12 @@ final class ChannelController extends AbstractPanelController
             $reportSettings = ReportSettings::fromEnvironment(new ServerRepository($this->database()));
             $outcome = $reportSettings->save($user['platform'], $managedServer['id'], $email === '' ? null : $email, $language);
         } catch (RuntimeException $exception) {
-            error_log('Panel could not save weekly report settings: ' . strtok($exception->getMessage(), "\n"));
+            Log::error('Panel could not save weekly report settings', $exception);
             $outcome = ReportSettings::FAILED;
         }
 
-        $_SESSION['notice'] = self::REPORT_SAVE_NOTICES[$outcome];
+        $notice = self::REPORT_SAVE_NOTICES[$outcome];
+        $this->notice($notice['text'], $notice['isError']);
         // a mistyped address opens the form again, so it can be corrected
         $this->redirect($outcome === ReportSettings::INVALID_EMAIL ? self::REPORT_OPEN_URL : self::REPORT_URL);
     }
@@ -432,7 +434,7 @@ final class ChannelController extends AbstractPanelController
         [$user, $managedServer] = $this->requireForm();
 
         if (!SmtpClient::isConfigured()) {
-            $_SESSION['notice'] = ['text' => 'report.not_configured', 'isError' => true];
+            $this->notice('report.not_configured', isError: true);
             $this->redirect(self::REPORT_URL);
         }
 
@@ -442,12 +444,12 @@ final class ChannelController extends AbstractPanelController
             $settings = $servers->findReportSettings($user['platform'], $managedServer['id']);
 
             if ($settings === null || $settings['email'] === null) {
-                $_SESSION['notice'] = ['text' => 'report.send_no_email', 'isError' => true];
+                $this->notice('report.send_no_email', isError: true);
                 $this->redirect(self::REPORT_URL);
             }
 
             if ($settings['verifiedAt'] === null) {
-                $_SESSION['notice'] = ['text' => 'report.send_unverified', 'isError' => true];
+                $this->notice('report.send_unverified', isError: true);
                 $this->redirect(self::REPORT_URL);
             }
 
@@ -455,23 +457,23 @@ final class ChannelController extends AbstractPanelController
 
             if (!WeeklyReport::isValidAppUrl($appUrl)) {
                 error_log('Panel could not send weekly report email: APP_URL is missing or invalid');
-                $_SESSION['notice'] = ['text' => 'report.send_error', 'isError' => true];
+                $this->notice('report.send_error', isError: true);
                 $this->redirect(self::REPORT_URL);
             }
 
             // Atomically claim the cooldown slot BEFORE SMTP I/O so concurrent sessions cannot multiply emails
             if (!$servers->claimManualReportSend($user['platform'], $managedServer['id'], self::REPORT_COOLDOWN_SECONDS)) {
-                $_SESSION['notice'] = ['text' => 'report.send_rate_limited', 'isError' => true];
+                $this->notice('report.send_rate_limited', isError: true);
                 $this->redirect(self::REPORT_URL);
             }
 
             $stats = WeeklyReport::collect($pdo, $user['platform'], $managedServer['id'], $managedServer['name']);
             $email = WeeklyReport::render($stats, $settings['language'], $appUrl);
             SmtpClient::fromEnvironment()->send($settings['email'], $email['subject'], $email['text'], $email['html']);
-            $_SESSION['notice'] = ['text' => 'report.sent', 'isError' => false];
+            $this->notice('report.sent');
         } catch (RuntimeException $exception) {
-            error_log('Panel could not send weekly report email: ' . strtok($exception->getMessage(), "\n"));
-            $_SESSION['notice'] = ['text' => 'report.send_error', 'isError' => true];
+            Log::error('Panel could not send weekly report email', $exception);
+            $this->notice('report.send_error', isError: true);
         }
 
         $this->redirect(self::REPORT_URL);

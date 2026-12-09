@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Database;
 use App\Discord\DiscordClient;
+use App\Log;
 use App\Repository\BotAccountRepository;
 use App\Secrets;
 use App\Twitch\TwitchClient;
@@ -72,7 +73,7 @@ final class AuthController extends AppController
             $user = $discord->fetchUser($accessToken);
             $servers = $discord->fetchManagedServers($accessToken);
         } catch (RuntimeException $exception) {
-            error_log('Discord login failed: ' . $exception->getMessage());
+            Log::error('Discord login failed', $exception);
             $this->redirect('/login?error=failed');
         }
 
@@ -142,7 +143,7 @@ final class AuthController extends AppController
             try {
                 $botName = (new BotAccountRepository((new Database())->connect()))->findName('twitch');
             } catch (RuntimeException $exception) {
-                error_log('Could not read the name of the bot account: ' . $exception->getMessage());
+                Log::error('Could not read the name of the bot account', $exception);
             }
 
             // an address that says the account is ready, while none is saved, must not say so
@@ -179,7 +180,7 @@ final class AuthController extends AppController
             $user = $twitch->fetchUser($token['accessToken']);
             $channels = $twitch->fetchManagedChannels($token['accessToken'], $user);
         } catch (RuntimeException $exception) {
-            error_log('Twitch login failed: ' . $exception->getMessage());
+            Log::error('Twitch login failed', $exception);
             $this->redirect('/login?error=failed');
         }
 
@@ -252,7 +253,7 @@ final class AuthController extends AppController
         try {
             $tokens = $twitch->exchangeCode($code);
         } catch (RuntimeException $exception) {
-            error_log('Twitch bot authorization failed: ' . $exception->getMessage());
+            Log::error('Twitch bot authorization failed', $exception);
             $this->redirect(self::BOT_RESULT_URL . 'failed');
         }
 
@@ -279,7 +280,7 @@ final class AuthController extends AppController
             $account = $twitch->validate($tokens['accessToken']);
             $user = $twitch->fetchUser($tokens['accessToken']);
         } catch (RuntimeException $exception) {
-            error_log('Twitch bot authorization failed: ' . $exception->getMessage());
+            Log::error('Twitch bot authorization failed', $exception);
 
             return 'failed';
         }
@@ -308,7 +309,7 @@ final class AuthController extends AppController
                 time() + $tokens['expiresIn'],
             );
         } catch (RuntimeException $exception) {
-            error_log('Twitch bot authorization failed: ' . strtok($exception->getMessage(), "\n"));
+            Log::error('Twitch bot authorization failed', $exception);
 
             return 'failed';
         }
@@ -341,7 +342,7 @@ final class AuthController extends AppController
         try {
             $token = $twitch->exchangeCode($code)['accessToken'];
         } catch (RuntimeException $exception) {
-            error_log('Twitch connecting a channel failed: ' . $exception->getMessage());
+            Log::error('Twitch connecting a channel failed', $exception);
             $this->refuseConnecting('servers.connect_error');
         }
 
@@ -372,7 +373,7 @@ final class AuthController extends AppController
                 return 'wrong_account';
             }
         } catch (RuntimeException $exception) {
-            error_log('Twitch connecting a channel failed: ' . $exception->getMessage());
+            Log::error('Twitch connecting a channel failed', $exception);
 
             return 'error';
         }
@@ -386,7 +387,7 @@ final class AuthController extends AppController
 
             return $twitch->addModerator($ownerToken, $ownerId, $bot['userId']);
         } catch (RuntimeException $exception) {
-            error_log('Twitch could not make the bot a moderator: ' . strtok($exception->getMessage(), "\n"));
+            Log::error('Twitch could not make the bot a moderator', $exception);
 
             // the channel is connected all the same, and its owner is told to add the bot by hand
             return 'failed';
@@ -396,7 +397,7 @@ final class AuthController extends AppController
     /** Back to the list of channels with the reason nothing was connected. */
     private function refuseConnecting(string $notice): never
     {
-        $_SESSION['notice'] = ['text' => $notice, 'isError' => true];
+        $this->notice($notice, isError: true);
 
         $this->redirect('/app/servers');
     }

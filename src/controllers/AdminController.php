@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Config;
 use App\Database;
+use App\Log;
 use App\Model\BugReport;
 use App\Repository\AdminUserRepository;
 use App\Repository\BugReportRepository;
@@ -90,7 +91,7 @@ final class AdminController extends AppController
             $repo = new AdminUserRepository($pdo);
             $account = $username !== '' ? $repo->findByUsername($username) : null;
         } catch (RuntimeException $exception) {
-            error_log('Admin login failed: ' . $exception->getMessage());
+            Log::error('Admin login failed', $exception);
             $_SESSION['adminLoginError'] = 'admin.login.failed';
             $this->redirect(self::LOGIN_URL);
         }
@@ -122,7 +123,7 @@ final class AdminController extends AppController
                 $repo->updatePasswordHash($account->getId(), $upgraded);
                 $effectiveHash = $upgraded;
             } catch (RuntimeException $exception) {
-                error_log('Could not upgrade admin password hash: ' . $exception->getMessage());
+                Log::error('Could not upgrade admin password hash', $exception);
             }
         }
 
@@ -145,7 +146,7 @@ final class AdminController extends AppController
         try {
             $repo->recordLogin($account->getId());
         } catch (RuntimeException $exception) {
-            error_log('Could not record admin last_login_at: ' . $exception->getMessage());
+            Log::error('Could not record admin last_login_at', $exception);
         }
 
         $this->redirect(self::ADMIN_URL);
@@ -208,7 +209,7 @@ final class AdminController extends AppController
                 $bugReports = $repo->findAll($statusFilter, self::LIST_LIMIT);
             }
         } catch (RuntimeException $exception) {
-            error_log('Admin dashboard failed to load: ' . $exception->getMessage());
+            Log::error('Admin dashboard failed to load', $exception);
         }
 
         $notice = $_SESSION['adminNotice'] ?? null;
@@ -242,18 +243,20 @@ final class AdminController extends AppController
         $status = (string) ($_POST['status'] ?? '');
 
         if (!is_int($id) || $id <= 0 || !in_array($status, BugReport::STATUSES, true)) {
-            $_SESSION['adminNotice'] = ['text' => 'admin.bugs.error.update', 'isError' => true];
+            $this->adminNotice('admin.bugs.error.update', isError: true);
             $this->redirect($this->bugsReturnUrl());
         }
 
         try {
             $updated = (new BugReportRepository($this->database()))->updateStatus($id, $status);
-            $_SESSION['adminNotice'] = $updated
-                ? ['text' => $status === BugReport::STATUS_RESOLVED ? 'admin.bugs.resolved' : 'admin.bugs.reopened', 'isError' => false]
-                : ['text' => 'admin.bugs.error.update', 'isError' => true];
+            if ($updated) {
+                $this->adminNotice($status === BugReport::STATUS_RESOLVED ? 'admin.bugs.resolved' : 'admin.bugs.reopened');
+            } else {
+                $this->adminNotice('admin.bugs.error.update', isError: true);
+            }
         } catch (RuntimeException $exception) {
-            error_log('Admin could not update bug report status: ' . $exception->getMessage());
-            $_SESSION['adminNotice'] = ['text' => 'admin.bugs.error.update', 'isError' => true];
+            Log::error('Admin could not update bug report status', $exception);
+            $this->adminNotice('admin.bugs.error.update', isError: true);
         }
 
         $this->redirect($this->bugsReturnUrl());
@@ -266,7 +269,7 @@ final class AdminController extends AppController
         $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
 
         if (!is_int($id) || $id <= 0) {
-            $_SESSION['adminNotice'] = ['text' => 'admin.bugs.error.delete', 'isError' => true];
+            $this->adminNotice('admin.bugs.error.delete', isError: true);
             $this->redirect($this->bugsReturnUrl());
         }
 
@@ -275,13 +278,13 @@ final class AdminController extends AppController
 
             if ($result['deleted']) {
                 (new ImageUpload())->delete($result['screenshotPath']);
-                $_SESSION['adminNotice'] = ['text' => 'admin.bugs.deleted', 'isError' => false];
+                $this->adminNotice('admin.bugs.deleted');
             } else {
-                $_SESSION['adminNotice'] = ['text' => 'admin.bugs.error.delete', 'isError' => true];
+                $this->adminNotice('admin.bugs.error.delete', isError: true);
             }
         } catch (RuntimeException $exception) {
-            error_log('Admin could not delete bug report: ' . $exception->getMessage());
-            $_SESSION['adminNotice'] = ['text' => 'admin.bugs.error.delete', 'isError' => true];
+            Log::error('Admin could not delete bug report', $exception);
+            $this->adminNotice('admin.bugs.error.delete', isError: true);
         }
 
         $this->redirect($this->bugsReturnUrl());
@@ -295,7 +298,7 @@ final class AdminController extends AppController
         try {
             $report = $id < 1 ? null : (new BugReportRepository($this->database()))->findById($id);
         } catch (RuntimeException $exception) {
-            error_log('Admin could not read bug report screenshot: ' . $exception->getMessage());
+            Log::error('Admin could not read bug report screenshot', $exception);
             $this->notFound();
             return;
         }
@@ -370,7 +373,7 @@ final class AdminController extends AppController
         try {
             $live = (new AdminUserRepository($this->database()))->findById($admin['id']);
         } catch (RuntimeException $exception) {
-            error_log('Could not verify active admin session: ' . $exception->getMessage());
+            Log::error('Could not verify active admin session', $exception);
             return null;
         }
 
@@ -440,6 +443,15 @@ final class AdminController extends AppController
     }
 
     /**
+     * Shows $text once on the next page of /admin. The panel and /admin share one PHP session,
+     * so /admin keeps its notice apart from the panel's, and neither shows up on the other's page.
+     */
+    private function adminNotice(string $text, bool $isError = false): void
+    {
+        $_SESSION['adminNotice'] = ['text' => $text, 'isError' => $isError];
+    }
+
+    /**
      * The rate-limit buckets a failed login counts against, each with the most failures it allows in
      * LOGIN_WINDOW_SECONDS. A username counts only together with the IP the attempt came from, so someone guessing
      * from one address cannot lock the real administrator out of every other one; the IP alone caps guessing across
@@ -483,7 +495,7 @@ final class AdminController extends AppController
                 $rateLimits->recordHit($bucket, self::LOGIN_WINDOW_SECONDS);
             }
         } catch (RuntimeException $exception) {
-            error_log('Could not record failed admin login hit: ' . $exception->getMessage());
+            Log::error('Could not record failed admin login hit', $exception);
         }
     }
 
