@@ -6,7 +6,7 @@ namespace App\Repository;
 
 use PDO;
 
-final class ServerRepository
+final class ServerRepository implements ReportSettingsStore
 {
     // how long the channels, rules and events of a server are kept after the bot left it, in case it comes back;
     // bin/cleanup.php deletes them after that

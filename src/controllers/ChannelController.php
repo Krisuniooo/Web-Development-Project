@@ -13,6 +13,7 @@ use App\Discord\DiscordClient;
 use App\Repository\ChannelRepository;
 use App\Repository\ModerationEventRepository;
 use App\Repository\ServerRepository;
+use App\Service\ReportSettings;
 use RuntimeException;
 
 /**
@@ -26,9 +27,18 @@ final class ChannelController extends AbstractPanelController
     private const EXEMPTIONS_URL = '/app/channels#exemptions';
     private const REPORT_URL = '/app';
     private const REPORT_OPEN_URL = '/app?report=1';
-    // database-backed per-server cooldowns (cannot be bypassed by starting a new browser session)
+    // database-backed per-server cooldown of "send now" (cannot be bypassed by starting a new browser session)
     private const REPORT_COOLDOWN_SECONDS = 300;
-    private const REPORT_VERIFY_COOLDOWN_SECONDS = 300;
+    // what the panel says after saving the weekly report address
+    private const REPORT_SAVE_NOTICES = [
+        ReportSettings::DISABLED => ['text' => 'report.disabled', 'isError' => false],
+        ReportSettings::LANGUAGE_SAVED => ['text' => 'report.saved', 'isError' => false],
+        ReportSettings::PENDING_WITHOUT_SMTP => ['text' => 'report.pending_no_smtp', 'isError' => false],
+        ReportSettings::VERIFICATION_SENT => ['text' => 'report.verify_sent', 'isError' => false],
+        ReportSettings::INVALID_EMAIL => ['text' => 'report.invalid_email', 'isError' => true],
+        ReportSettings::RATE_LIMITED => ['text' => 'report.verify_rate_limited', 'isError' => true],
+        ReportSettings::FAILED => ['text' => 'report.save_error', 'isError' => true],
+    ];
 
     public function setLanguage(): void
     {
@@ -391,125 +401,29 @@ final class ChannelController extends AbstractPanelController
     }
 
     /**
-     * Saves or clears weekly moderation summary email settings for the managed server.
-     * Any new or changed address must be confirmed via a single-use verification link before reports can be sent.
+     * Saves or clears the weekly report address and language of the managed server; ReportSettings decides what
+     * happens, such as sending the confirmation link a new address needs before it gets any report.
      */
     public function saveReportSettings(): void
     {
         [$user, $managedServer] = $this->requireForm();
 
-        $rawEmail = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
-        $email = $rawEmail === '' ? null : $rawEmail;
+        $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
         $language = is_string($_POST['language'] ?? null) && in_array($_POST['language'], Lang::SUPPORTED, true)
             ? $_POST['language']
             : $this->lang()->code();
 
-        if ($email !== null && !SmtpClient::isValidEmail($email)) {
-            $_SESSION['notice'] = ['text' => 'report.invalid_email', 'isError' => true];
-            $this->redirect(self::REPORT_OPEN_URL);
-        }
-
         try {
-            $pdo = $this->database();
-            $servers = new ServerRepository($pdo);
-
-            if ($email === null) {
-                $isSaved = $servers->clearReportSettings($user['platform'], $managedServer['id'], $language);
-                $_SESSION['notice'] = $isSaved
-                    ? ['text' => 'report.disabled', 'isError' => false]
-                    : ['text' => 'report.save_error', 'isError' => true];
-                $this->redirect(self::REPORT_URL);
-            }
-
-            $existing = $servers->findReportSettings($user['platform'], $managedServer['id']);
-
-            if ($existing === null) {
-                $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
-                $this->redirect(self::REPORT_URL);
-            }
-
-            // Keeping the same already-verified email only updates the preferred language
-            if (
-                $existing['email'] !== null
-                && strcasecmp($existing['email'], $email) === 0
-                && $existing['verifiedAt'] !== null
-            ) {
-                $isSaved = $servers->updateReportLanguage($user['platform'], $managedServer['id'], $language);
-                $_SESSION['notice'] = $isSaved
-                    ? ['text' => 'report.saved', 'isError' => false]
-                    : ['text' => 'report.save_error', 'isError' => true];
-                $this->redirect(self::REPORT_URL);
-            }
-
-            if (!SmtpClient::isConfigured()) {
-                $claim = $servers->claimPendingReportEmail(
-                    $user['platform'],
-                    $managedServer['id'],
-                    $email,
-                    $language,
-                    null,
-                    self::REPORT_VERIFY_COOLDOWN_SECONDS,
-                );
-                $_SESSION['notice'] = $claim['status'] === 'claimed'
-                    ? ['text' => 'report.pending_no_smtp', 'isError' => false]
-                    : ['text' => 'report.save_error', 'isError' => true];
-                $this->redirect(self::REPORT_URL);
-            }
-
-            $appUrl = trim((string) getenv('APP_URL'));
-
-            if (!WeeklyReport::isValidAppUrl($appUrl)) {
-                error_log('Panel could not send weekly report verification: APP_URL is missing or invalid');
-                $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
-                $this->redirect(self::REPORT_URL);
-            }
-
-            $token = bin2hex(random_bytes(32));
-            $tokenHash = hash('sha256', $token);
-            $mail = WeeklyReport::renderVerification($language, $appUrl, $token);
-
-            // Atomically claim the cooldown slot BEFORE SMTP I/O so no DB transaction/row lock is held over the network
-            $claim = $servers->claimPendingReportEmail(
-                $user['platform'],
-                $managedServer['id'],
-                $email,
-                $language,
-                $tokenHash,
-                self::REPORT_VERIFY_COOLDOWN_SECONDS,
-            );
-
-            if ($claim['status'] === 'rate_limited') {
-                $_SESSION['notice'] = ['text' => 'report.verify_rate_limited', 'isError' => true];
-                $this->redirect(self::REPORT_URL);
-            }
-
-            if ($claim['status'] !== 'claimed' || $claim['previous'] === null) {
-                $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
-                $this->redirect(self::REPORT_URL);
-            }
-
-            try {
-                SmtpClient::fromEnvironment()->send($email, $mail['subject'], $mail['text'], $mail['html']);
-            } catch (RuntimeException $error) {
-                // Restore previous verified email on SMTP failure while keeping report_verify_sent_at set
-                $prev = $claim['previous'];
-                $servers->restoreReportEmailAfterFailure(
-                    $user['platform'],
-                    $managedServer['id'],
-                    $prev['email'],
-                    $prev['language'],
-                    $prev['verifiedAt'],
-                );
-                throw $error;
-            }
-
-            $_SESSION['notice'] = ['text' => 'report.verify_sent', 'isError' => false];
+            $reportSettings = ReportSettings::fromEnvironment(new ServerRepository($this->database()));
+            $outcome = $reportSettings->save($user['platform'], $managedServer['id'], $email === '' ? null : $email, $language);
         } catch (RuntimeException $exception) {
             error_log('Panel could not save weekly report settings: ' . strtok($exception->getMessage(), "\n"));
-            $_SESSION['notice'] = ['text' => 'report.save_error', 'isError' => true];
+            $outcome = ReportSettings::FAILED;
         }
 
-        $this->redirect(self::REPORT_URL);
+        $_SESSION['notice'] = self::REPORT_SAVE_NOTICES[$outcome];
+        // a mistyped address opens the form again, so it can be corrected
+        $this->redirect($outcome === ReportSettings::INVALID_EMAIL ? self::REPORT_OPEN_URL : self::REPORT_URL);
     }
 
     /** Sends an immediate 7-day test summary to the server's VERIFIED address (rate-limited per server in PostgreSQL). */
