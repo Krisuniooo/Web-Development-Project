@@ -152,7 +152,8 @@ docker compose exec db psql -U app -d app -c "DELETE FROM bot_accounts WHERE pla
 ## Bezpieczeństwo i prywatność
 
 - **Nagłówki HTTP (`docker/nginx/nginx.conf`):** ścisłe `Content-Security-Policy` (skrypty/style/ikony Font Awesome wyłącznie z `'self'`, obrazki tylko z `'self'`, Discorda i `static-cdn.jtvnw.net`, `form-action 'self'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` i `Permissions-Policy`.
-- **Sesje i formularze:** brak własnych kont i haseł; sesja `HttpOnly`, `SameSite=Lax` i `Secure` na HTTPS (`APP_URL=https://...`), walidacja pochodzenia (`Sec-Fetch-Site` / `Origin`) oraz token CSRF per sesja (`hash_equals()`).
+- **Sesje i formularze:** panel nie ma własnych kont ani haseł, bo logowanie idzie przez Discorda lub Twitcha; hasła (Argon2id) ma wyłącznie osobna konsola `/admin`. Sesja `HttpOnly`, `SameSite=Lax` i `Secure` na HTTPS (`APP_URL=https://...`), walidacja pochodzenia (`Sec-Fetch-Site` / `Origin`) oraz token CSRF per sesja (`hash_equals()`).
+- **Limity żądań:** Nginx odpowiada `429` przy zbyt wielu POST-ach na `/admin/login`, `/app/check-message` i `/app/bugs` oraz wejściach na `/status`. Logowanie do `/admin` i sprawdzanie wiadomości mają dodatkowo licznik w bazie (`rate_limits`), którego nie obejdzie nowa sesja.
 - **Uprawnienia:** przed każdą zmianą ustawień panel świeżo weryfikuje uprawnienia na Discordzie lub Twitchu (`ServerAccess`).
 - **Retencja i logi:** czyste wiadomości nigdy nie trafiają na dysk ani do logów systemowych. Usługa `cron` usuwa po 30 dniach treść i dane autora ze zdarzeń (zostawiając anonimowe statystyki), serwery nieaktywne od ponad 30 dni (wraz ze zrzutami ekranu z ich zgłoszeń) oraz zgłoszenia błędów i ich zrzuty ekranu starsze niż 90 dni.
 
@@ -173,7 +174,7 @@ docker compose exec -T php php bin/doctor.php --offline
 # wgranie brakujących migracji SQL
 docker compose exec -T php php bin/migrate.php
 
-# utworzenie lub zmiana hasła konta administratora (/admin/login) — hasło wpisywane bezpiecznie ze STDIN
+# utworzenie lub zmiana hasła konta administratora (/admin/login) — hasło ze STDIN; w terminalu ukryte i wpisywane dwa razy
 docker compose exec php php bin/create-admin.php admin
 
 # odtworzenie pełnego schematu i bezpiecznych danych demonstracyjnych na pustej bazie
@@ -216,14 +217,14 @@ docker compose -p chatwarden-test -f docker-compose.test.yaml up -d --build --wa
 node tests/e2e/run.mjs
 docker compose -p chatwarden-test -f docker-compose.test.yaml down -v
 ```
-Testy jednostkowe w `tests/*Test.php` działają bez zewnętrznych zależności, bazy i sieci. Testy przeglądarkowe w `tests/e2e/run.mjs` uruchamiają headless Chrome/Edge (`playwright-core`) przeciwko izolowanemu stosowi `docker-compose.test.yaml` z lekkim serwerem atrapowym `tests/e2e/fake-server.mjs` (Discord i Twitch OAuth/API + `basal-serve`, z obsługą symulacji awarii i wygasłych tokenów). GitHub Actions (`.github/workflows/ci.yml`) przy każdym pushu i PR uruchamia lint PHP, `php bin/test.php` oraz pełną paczkę E2E (w tym weryfikację braku poziomego przewijania przy 320 px w EN i PL).
+Testy jednostkowe w `tests/*Test.php` działają bez zewnętrznych zależności, bazy i sieci. Testy przeglądarkowe w `tests/e2e/run.mjs` uruchamiają headless Chrome/Edge (`playwright-core`) przeciwko izolowanemu stosowi `docker-compose.test.yaml` z lekkim serwerem atrapowym `tests/e2e/fake-server.mjs` (Discord i Twitch OAuth/API, `basal-serve` oraz SMTP, z obsługą symulacji awarii i wygasłych tokenów). GitHub Actions (`.github/workflows/ci.yml`) przy każdym pushu i PR uruchamia lint PHP, `php bin/test.php` oraz pełną paczkę E2E (w tym weryfikację braku poziomego przewijania przy 320 px w EN i PL).
 
 ### Ręczne uruchomienie czyszczenia i wysyłki podsumowań (cron)
 ```shell
 docker compose exec -T php php bin/cleanup.php --dry-run
 docker compose exec -T php php bin/cleanup.php
 
-# podgląd i wymuszenie wysyłki cotygodniowych raportów e-mail (lokalnie trafiają do Mailpit: http://localhost:8025)
+# podgląd i wymuszenie wysyłki cotygodniowych raportów e-mail (przy SMTP_HOST=mailpit i --profile dev trafiają do Mailpit: http://localhost:8025)
 docker compose exec -T php php bin/send-reports.php --dry-run
 docker compose exec -T php php bin/send-reports.php --force
 ```
