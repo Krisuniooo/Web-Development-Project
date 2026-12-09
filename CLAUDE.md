@@ -5,7 +5,7 @@ ChatWarden: bot moderujący czat na Discordzie i Twitchu oraz dwujęzyczny (PL/E
 
 ## Struktura
 - `public/index.php` — punkt wejścia aplikacji.
-- `public/views/` — widoki HTML z fragmentami PHP; sekcja sama dołącza swoje pliki przez `$stylesheets[]` i `$scripts[]`. Wspólne fragmenty są w `components/`, a konsola administratora w `admin/`.
+- `public/views/` — widoki HTML z fragmentami PHP; sekcja sama dołącza swoje pliki przez `$stylesheets[]` i `$scripts[]`. Wspólne fragmenty są w `components/`, konsola administratora w `admin/`, a HTML maili (tylko style inline) w `mail/`.
 - `public/css/`, `public/js/` — style i skrypty pod tą samą ścieżką co widok, który je dołącza (np. `views/panel/logs.html.php` → `css/panel/logs.css`); wspólne style panelu w `css/panel.css`, globalne w `css/style.css`.
 - `config/` — dane dla widoków i ustawienia; kod czyta je przez `App\Config::load('nazwa')`.
 - `src/` — klasy wspólne w namespace `App`, m.in. `Routing.php` (dopasowanie tras i uruchamianie kontrolerów), `Database`, `Migrator`, `Secrets` (szyfrowanie tokenów kluczem `APP_KEY`), `HealthCache` (zapamiętany stan SMTP i modeli dla `/status` i panelu) oraz `SettingsCheck` (sprawdzanie `.env` dla `bin/doctor.php`).
