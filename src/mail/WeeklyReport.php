@@ -6,9 +6,7 @@ namespace App\Mail;
 
 use App\Config;
 use App\Lang;
-use App\Model\Channel;
-use App\Repository\ChannelRepository;
-use App\Repository\ModerationEventRepository;
+use App\Service\ModerationStats;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -51,7 +49,7 @@ final class WeeklyReport
     }
 
     /**
-     * Reads aggregate 7-day statistics for a server from PostgreSQL, reusing the same queries as Overview.
+     * The numbers of one server for the report, counted by ModerationStats as the overview of the panel counts them.
      *
      * @return array{
      *     platform: string,
@@ -69,17 +67,7 @@ final class WeeklyReport
      */
     public static function collect(PDO $pdo, string $platform, string $serverId, string $serverName, int $days = self::PERIOD_DAYS): array
     {
-        $channelRepo = new ChannelRepository($pdo);
-        $channels = $channelRepo->findForServer($platform, $serverId);
-        $checks = $channelRepo->countChecksByChannel($platform, $serverId, $days);
-        $summary = (new ModerationEventRepository($pdo))->summarize($platform, $serverId, $days);
-
-        $categories = [];
-
-        foreach (array_keys(Config::load('channel-defaults')['rules']) as $category) {
-            $categories[$category] = $summary['byCategory'][$category] ?? 0;
-        }
-
+        $counts = (new ModerationStats($pdo))->forServer($platform, $serverId, $days);
         $platformNames = array_column(Config::load('platforms'), 'name', 'slug');
         $end = new DateTimeImmutable('now', new DateTimeZone('UTC'));
         $start = $end->modify('-' . ($days - 1) . ' days');
@@ -91,18 +79,18 @@ final class WeeklyReport
             'days' => $days,
             'periodStart' => $start->format('Y-m-d'),
             'periodEnd' => $end->format('Y-m-d'),
-            'checked' => array_sum($checks),
-            'acted' => $summary['acted'],
-            'failed' => $summary['failed'],
-            'categories' => $categories,
+            'checked' => $counts['checked'],
+            'acted' => $counts['acted'],
+            'failed' => $counts['failed'],
+            'categories' => $counts['categories'],
             'channels' => array_map(
-                static fn(Channel $channel): array => [
-                    'name' => $channel->getName(),
-                    'status' => $channel->getStatus(),
-                    'checked' => $checks[$channel->getId()] ?? 0,
-                    'acted' => $summary['actedByChannel'][$channel->getId()] ?? 0,
+                static fn(array $row): array => [
+                    'name' => $row['channel']->getName(),
+                    'status' => $row['channel']->getStatus(),
+                    'checked' => $row['checked'],
+                    'acted' => $row['acted'],
                 ],
-                $channels,
+                $counts['channels'],
             ),
         ];
     }

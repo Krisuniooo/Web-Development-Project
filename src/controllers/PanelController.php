@@ -21,6 +21,7 @@ use App\Repository\ModerationEventRepository;
 use App\Repository\ServerRepository;
 use App\Repository\ServiceStatusRepository;
 use App\Service\ImageUpload;
+use App\Service\ModerationStats;
 use App\Service\ServerAccess;
 use RuntimeException;
 use Throwable;
@@ -487,11 +488,8 @@ final class PanelController extends AbstractPanelController
             $pdo = $this->database();
             $isBotConnected = (new ServiceStatusRepository($pdo))->isAlive(ServiceStatusRepository::bot($platform));
 
-            $channelRepository = new ChannelRepository($pdo);
-            $channels = $channelRepository->findForServer($platform, $serverId);
-            $checks = $channelRepository->countChecksByChannel($platform, $serverId, $days);
-            $events = new ModerationEventRepository($pdo);
-            $summary = $events->summarize($platform, $serverId, $days);
+            $counts = (new ModerationStats($pdo))->forServer($platform, $serverId, $days);
+            $channels = array_column($counts['channels'], 'channel');
 
             // a server without channels has no model of its own yet, so it sees them all
             if ($channels !== []) {
@@ -509,25 +507,16 @@ final class PanelController extends AbstractPanelController
                 }
             }
 
+            // the counts as in the weekly report, with what only the overview shows: the days, the model of each
+            // channel and the authors who broke the rules most often
+            $events = new ModerationEventRepository($pdo);
             $stats = [
-                // the checks of channels that were replaced since are gone with them, so the total is that of the channels now
-                'checked' => array_sum($checks),
-                'acted' => $summary['acted'],
-                'failed' => $summary['failed'],
                 'actionsByDay' => $events->actionsByDay($platform, $serverId, $days),
-                'channels' => array_map(fn(Channel $channel): array => [
-                    'channel' => $channel,
-                    'model' => $offers[$channel->getModel()]['label'] ?? $channel->getModel(),
-                    'checked' => $checks[$channel->getId()] ?? 0,
-                    'acted' => $summary['actedByChannel'][$channel->getId()] ?? 0,
-                ], $channels),
-                // every rule, even one nobody broke, so the list always looks the same
-                'categories' => array_map(
-                    fn(string $category): int => $summary['byCategory'][$category] ?? 0,
-                    array_combine($this->ruleCategories(), $this->ruleCategories()),
-                ),
+                'channels' => array_map(fn(array $row): array => $row + [
+                    'model' => $offers[$row['channel']->getModel()]['label'] ?? $row['channel']->getModel(),
+                ], $counts['channels']),
                 'authors' => $this->withAvatars($platform, $events->topAuthors($platform, $serverId, $days, self::TOP_AUTHORS)),
-            ];
+            ] + $counts;
         } catch (RuntimeException $exception) {
             Log::error('Panel could not read the overview', $exception);
         }
