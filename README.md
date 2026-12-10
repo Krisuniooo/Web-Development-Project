@@ -335,7 +335,9 @@ docker compose -f docker-compose.yaml -f docker-compose.gpu.yaml up --build -d
 ```
 Nakładka `docker-compose.gpu.yaml` buduje obrazy z `docker/basal/Dockerfile.gpu` (wheel `cu124` dla `llama-cpp-python`) na tych samych przypiętych plikach `Q8_0.gguf`. Wyniki modelu na GPU są zbliżone do wyników na CPU, ale nie identyczne, a progi w `config/moderation.php` zmierzono na CPU, więc przy stałej pracy na GPU trzeba je zmierzyć ponownie (`bin/measure.php`).
 
-Bot dalej wysyła 2 zapytania naraz: `--mode gguf` liczy jedno zapytanie naraz, więc więcej równoległych zapytań nie przyspiesza GPU (RTX 3060: mini około 1000 wiadomości/min), a tylko wydłuża czas jednej wiadomości.
+Bot dalej wysyła 2 zapytania naraz: `--mode gguf` liczy jedno zapytanie naraz, więc więcej równoległych zapytań nie przyspiesza GPU (RTX 3060: mini około 760, a pico około 650 wiadomości/min), a tylko wydłuża czas jednej wiadomości.
+
+Oba kontenery modeli, na CPU i na GPU, uruchamiają `basal-serve` z opcją `--deterministic`, więc każde zapytanie jest liczone osobno. Domyślnie `basal-serve` łączy czekające zapytania w jedną partię, a wtedy wynik zależy od tego, ile zapytań czeka naraz: przy 4 zapytaniach naraz wyniki mini przesuwały się nawet o 0,10. Progi w `config/moderation.php` zmierzono przy wysyłaniu po jednej wiadomości, a z `--deterministic` wyniki są takie same przy każdym obciążeniu i bez utraty szybkości.
 
 - Przy starcie kontenera skrypt powłoki `docker/basal/entrypoint.sh` sprawdza wolny VRAM przez `nvidia-smi`:
   - `basal-mini` wymaga domyślnie **2500 MiB** (`BASAL_MINI_MIN_VRAM_MB`),

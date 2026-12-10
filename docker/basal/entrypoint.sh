@@ -36,6 +36,9 @@ fi
 # downloads the model file on the first start, into the volume, and prints its path; later starts use that file
 GGUF="$(hf download "$BASAL_REPO" "$BASAL_FILE" --revision "$BASAL_REVISION" --quiet)"
 # --model gives the tokenizer and the calibration, --gguf the weights; in gguf mode --device changes nothing,
-# the GPU is used whenever CUDA can see one
+# the GPU is used whenever CUDA can see one.
+# --deterministic computes every request on its own. By default basal-serve batches the requests that wait together,
+# and with 4 at once that moved the scores of mini by up to 0.10, while the thresholds were measured one message at
+# a time. It costs no speed, because gguf mode answers one request at a time anyway.
 exec basal-serve --model "$BASAL_REPO" --revision "$BASAL_REVISION" \
-    --mode gguf --gguf "$GGUF" --device "$DEVICE" --host 0.0.0.0 --port 8000
+    --mode gguf --gguf "$GGUF" --device "$DEVICE" --host 0.0.0.0 --port 8000 --deterministic
