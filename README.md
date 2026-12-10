@@ -180,11 +180,16 @@ docker compose exec php php bin/create-admin.php admin
 # odtworzenie pełnego schematu i bezpiecznych danych demonstracyjnych na pustej bazie
 docker compose exec -T db psql -U app -d app -v ON_ERROR_STOP=1 < database/dump.sql
 
-# bezpieczny eksport schematu i danych bez wrażliwych tabel (admin_users, bot_accounts)
-docker compose exec -T db pg_dump -U app -d app --no-owner --no-privileges --inserts \
+# odświeżenie dump.sql po nowej migracji: eksport z tymczasowej bazy zbudowanej z obecnego dump.sql,
+# nigdy z lokalnej bazy app, w której są prawdziwe serwery i zdarzenia
+docker compose exec -T db createdb -U app chatwarden_dump
+docker compose exec -T db psql -U app -d chatwarden_dump -q -v ON_ERROR_STOP=1 < database/dump.sql
+docker compose exec -T -e DB_NAME=chatwarden_dump php php bin/migrate.php
+docker compose exec -T db pg_dump -U app -d chatwarden_dump --clean --if-exists --no-owner --no-privileges \
   --exclude-table-data=public.admin_users --exclude-table-data=public.bot_accounts > database/dump.sql
+docker compose exec -T db dropdb -U app chatwarden_dump
 ```
-Nowe migracje dodaje się jako kolejne pliki `database/migrations/0018_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji. Plik `database/dump.sql` zawiera kompletny schemat (typy ENUM, wyzwalacze `set_updated_at()`, widoki `bug_report_overview` i `wrong_decision_events`, zapis `schema_migrations`) oraz wyłącznie syntetyczne dane demo bez haseł i tokenów OAuth (konto administratora zakłada się lokalnie poleceniem `bin/create-admin.php`).
+Nowe migracje dodaje się jako kolejne pliki `database/migrations/0019_nazwa.sql` bez `BEGIN`/`COMMIT` — każda wykonuje się raz w osobnej transakcji. Plik `database/dump.sql` zawiera kompletny schemat (typy ENUM, wyzwalacze `set_updated_at()`, widoki `bug_report_overview` i `wrong_decision_events`, zapis `schema_migrations`) oraz wyłącznie syntetyczne dane demo bez haseł i tokenów OAuth (konto administratora zakłada się lokalnie poleceniem `bin/create-admin.php`).
 
 ### Sprawdzenie jednej wiadomości i pomiar modeli
 ```shell
