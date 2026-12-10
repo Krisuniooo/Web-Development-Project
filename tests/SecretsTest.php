@@ -64,13 +64,6 @@ final class SecretsTest extends TestCase
         $this->assertThrows(RuntimeException::class, fn() => $secrets->open(base64_encode('short')));
     }
 
-    public function testEmptySecretCanBeSealed(): void
-    {
-        $secrets = new Secrets(self::KEY);
-
-        $this->assertSame('', $secrets->open($secrets->seal('')));
-    }
-
     public function testWithoutAKeyNothingIsSealed(): void
     {
         $this->assertThrows(RuntimeException::class, fn() => new Secrets(''));

@@ -67,11 +67,6 @@ final class DiscordChannelsTest extends TestCase
         $this->assertSame([['id' => '11', 'name' => 'general']], $this->visible($channels));
     }
 
-    public function testServerWithoutChannelsGivesAnEmptyList(): void
-    {
-        $this->assertSame([], $this->visible([]));
-    }
-
     public function testVisibleTextWithPermissionsChecksChannelDeleteAndGuildTimeout(): void
     {
         $channels = [

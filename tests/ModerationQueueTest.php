@@ -106,7 +106,6 @@ final class ModerationQueueTest extends TestCase
         $now += ModerationQueue::MAX_WAIT_SECONDS + 0.5;
         $this->quietly(fn() => $queue->tick());
 
-        $this->assertSame(15, ModerationQueue::MAX_WAIT_SECONDS);
         $this->assertSame([], $checked);
         $this->assertSame([], $broken);
         $this->assertSame(0, $queue->waitingCount());

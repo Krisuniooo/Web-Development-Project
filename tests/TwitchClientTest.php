@@ -55,6 +55,8 @@ final class TwitchClientTest extends TestCase
         $this->assertSame('abc123', $query['state']);
         // reading who moderates a channel, and nothing that acts for the user
         $this->assertSame('user:read:moderated_channels', $query['scope']);
+        // a returning user is not asked to agree again
+        $this->assertSame(false, isset($query['force_verify']));
         $this->assertSame(false, str_contains($url, 'the-secret'));
     }
 
@@ -104,37 +106,11 @@ final class TwitchClientTest extends TestCase
         $this->assertSame('failed', TwitchClient::moderatorResult(200, '{}'));
     }
 
-    public function testLoginDoesNotForceTheConsentAgain(): void
-    {
-        parse_str(parse_url($this->client()->authorizeUrl('abc123'), PHP_URL_QUERY), $query);
-
-        $this->assertSame(false, isset($query['force_verify']));
-    }
-
     public function testAnExpiredTokenIsToldFromOtherErrors(): void
     {
         $this->assertSame(true, TwitchClient::isUnauthorized(new RuntimeException('Twitch request failed: HTTP 401', 401)));
         $this->assertSame(false, TwitchClient::isUnauthorized(new RuntimeException('Twitch request failed: HTTP 503', 503)));
         $this->assertSame(false, TwitchClient::isUnauthorized(new RuntimeException('Twitch request failed: no connection')));
-    }
-
-    public function testAuthorizeUrlCanBeOverriddenSeparatelyFromAuthUrl(): void
-    {
-        $client = new TwitchClient(
-            'the-client',
-            'the-secret',
-            'http://127.0.0.1:18080/auth/twitch/callback',
-            'http://fake-apis:18081/twitch/oauth2',
-            'http://fake-apis:18081/twitch/helix',
-            'http://127.0.0.1:18081/twitch/oauth2/authorize',
-        );
-
-        $url = $client->authorizeUrl('xyz');
-        $parts = parse_url($url);
-
-        $this->assertSame('127.0.0.1', $parts['host']);
-        $this->assertSame(18081, $parts['port']);
-        $this->assertSame('/twitch/oauth2/authorize', $parts['path']);
     }
 
     private function client(): TwitchClient

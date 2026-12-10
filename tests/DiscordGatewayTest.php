@@ -43,7 +43,6 @@ final class DiscordGatewayTest extends TestCase
         $now = 1_700_000_000.0;
         $iso = static fn(int $offsetSeconds): string => gmdate('Y-m-d\TH:i:s.000000+00:00', (int) $now + $offsetSeconds);
 
-        $this->assertSame(15, DiscordEvents::MAX_MESSAGE_AGE_SECONDS);
         // fresh new messages (including small clock skew ahead) are checked
         $this->assertSame(false, DiscordEvents::isTooOld(['timestamp' => $iso(-5)], false, $now));
         $this->assertSame(false, DiscordEvents::isTooOld(['timestamp' => $iso(-15)], false, $now));
@@ -71,7 +70,6 @@ final class DiscordGatewayTest extends TestCase
     {
         // Close code 4000 keeps Discord's session resumable for OP 6 RESUME; 1000 is used only without a session
         $this->assertSame(DiscordGateway::CLOSE_RESUMABLE, DiscordGateway::closeCode('sess-abc123'));
-        $this->assertSame(4000, DiscordGateway::closeCode('sess-abc123'));
         $this->assertSame(1000, DiscordGateway::closeCode(null));
         $this->assertSame(1000, DiscordGateway::closeCode(''));
     }

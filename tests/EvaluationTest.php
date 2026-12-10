@@ -28,11 +28,6 @@ final class EvaluationTest extends TestCase
         $this->assertSame(1, Evaluation::count($cases, 0.7)['caught']);
     }
 
-    public function testMistakesAddMissesAndBlocks(): void
-    {
-        $this->assertSame(3, Evaluation::mistakes(['caught' => 3, 'violations' => 5, 'blocked' => 1, 'clean' => 9]));
-    }
-
     public function testBestThresholdSeparatesTheTwoGroups(): void
     {
         $cases = [

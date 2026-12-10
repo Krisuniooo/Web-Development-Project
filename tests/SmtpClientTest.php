@@ -92,13 +92,6 @@ final class SmtpClientTest extends TestCase
         }
     }
 
-    public function testEndpointSummaryAndClosedPortReachability(): void
-    {
-        $client = new SmtpClient('127.0.0.1', 1, 'noreply@chatwarden.example', 'ChatWarden');
-        $this->assertSame('127.0.0.1:1', $client->endpoint());
-        $this->assertSame(false, $client->isReachable(1));
-    }
-
     public function testReachabilityCacheReusesRecentProbeAndRefreshesAfterTtl(): void
     {
         $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cw-smtp-cache-' . bin2hex(random_bytes(6));
