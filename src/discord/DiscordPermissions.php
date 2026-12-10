@@ -11,7 +11,6 @@ namespace App\Discord;
 final class DiscordPermissions
 {
     // the bits of the permissions the app uses, as Discord numbers them
-    public const BAN_MEMBERS = 1 << 2;
     public const ADMINISTRATOR = 1 << 3;
     public const MANAGE_GUILD = 1 << 5;
     public const VIEW_CHANNEL = 1 << 10;

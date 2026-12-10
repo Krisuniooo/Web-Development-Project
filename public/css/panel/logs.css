@@ -70,8 +70,7 @@
 }
 /* the actions that remove something are red; flagging stays in the accent colour; overturned mistakes step back */
 .logs-event.is-delete,
-.logs-event.is-timeout,
-.logs-event.is-ban {
+.logs-event.is-timeout {
   --event-color: var(--color-danger);
 }
 .logs-event.is-wrong {

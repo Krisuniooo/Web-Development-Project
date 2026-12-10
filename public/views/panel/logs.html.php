@@ -3,7 +3,7 @@ $stylesheets[] = '/css/panel/logs.css';
 $scripts[] = '/js/panel/local-time.js';
 
 // an icon for each action, so the list can be skimmed by its left edge
-$actionIcons = ['flag' => 'fa-flag', 'delete' => 'fa-trash-can', 'timeout' => 'fa-volume-xmark', 'ban' => 'fa-ban'];
+$actionIcons = ['flag' => 'fa-flag', 'delete' => 'fa-trash-can', 'timeout' => 'fa-volume-xmark'];
 $filters = $log['filters'];
 // the chosen filters stay in the links to the other pages
 $pageUrl = fn(array $more = []): string => $e(

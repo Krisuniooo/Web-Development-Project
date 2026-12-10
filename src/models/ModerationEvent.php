@@ -20,7 +20,7 @@ final class ModerationEvent
         private string $category, // racism | harassment | profanity | scam
         private string $level, // relaxed | balanced | strict
         private string $model,
-        private string $action, // flag | delete | timeout | ban
+        private string $action, // flag | delete | timeout
         private ?string $content = null,
         private ?float $score = null,
         private ?DateTimeImmutable $createdAt = null,

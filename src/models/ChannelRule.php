@@ -10,7 +10,6 @@ final class ChannelRule
     public const ACTION_FLAG = 'flag';
     public const ACTION_DELETE = 'delete';
     public const ACTION_TIMEOUT = 'timeout';
-    public const ACTION_BAN = 'ban';
 
     public function __construct(
         private int $channelId,
