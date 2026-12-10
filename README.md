@@ -21,6 +21,7 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
 - [Twitch](#twitch)
   - [Konto bota Twitcha](#konto-bota-twitcha)
 - [Usługi Docker](#usługi-docker)
+- [Wdrożenie na serwer (HTTPS)](#wdrożenie-na-serwer-https)
 - [Bezpieczeństwo i prywatność (Security Bingo)](#bezpieczeństwo-i-prywatność-security-bingo)
 - [Dostępność (WCAG)](#dostępność-wcag)
 - [Narzędzia CLI (`bin/`)](#narzędzia-cli-bin)
@@ -427,6 +428,7 @@ docker compose exec db psql -U app -d app -c "DELETE FROM bot_accounts WHERE pla
 | Usługa | Rola | Adres / Healthcheck |
 | --- | --- | --- |
 | `server`, `php` | strona i panel (nginx + PHP-FPM) | http://localhost:8080 (`healthcheck`) |
+| `caddy` | HTTPS przed `server`, tylko z nakładką `docker-compose.prod.yaml` (sekcja [Wdrożenie](#wdrożenie-na-serwer-https)) | porty `80` i `443` |
 | `discord-bot` | bot Discorda (`docker compose logs -f discord-bot`) | heartbeat w `service_status` |
 | `twitch-bot` | bot Twitcha (`docker compose logs -f twitch-bot`) | heartbeat w `service_status` |
 | `cron` | codzienne czyszczenie o 03:15 UTC (`bin/cleanup.php`) i poniedziałkowe podsumowania e-mail o 08:00 UTC (`bin/send-reports.php`) | `docker compose logs cron` |
@@ -437,19 +439,53 @@ docker compose exec db psql -U app -d app -c "DELETE FROM bot_accounts WHERE pla
 | `pgadmin-wdpai` | pgAdmin (`--profile dev`, tylko localhost) | http://localhost:5050 |
 | `mailpit` | lokalna skrzynka testowa SMTP (`--profile dev`, włączana ręcznie przez `SMTP_HOST=mailpit`, port `1025`, tylko localhost) | http://localhost:8025 |
 
+## Wdrożenie na serwer (HTTPS)
+
+Na serwerze działa ten sam stos z nakładką `docker-compose.prod.yaml`. Przed Nginxem stoi [Caddy](https://caddyserver.com/), który sam pobiera i odnawia certyfikat Let's Encrypt dla domeny z `APP_URL`, przekierowuje HTTP na HTTPS kodem `308` i wysyła nagłówek `Strict-Transport-Security`. Publiczne są tylko porty 80 i 443 Caddy'ego: Nginx nie ma portu, a PostgreSQL nasłuchuje tylko na `127.0.0.1`. Modele domyślnie nie startują, bo nakładka zakłada, że działają na osobnej maszynie, np. z kartą GPU.
+
+Potrzebny jest Linux z Docker Engine i Compose 2.24 lub nowszym, domena z rekordem A wskazującym na serwer oraz otwarte porty 80 i 443 (443 także po UDP, dla HTTP/3). Bez modeli wystarczą 2 rdzenie i 4 GB RAM.
+
+1. Sklonuj repozytorium i utwórz `.env` z `.env.example` (`chmod 600 .env`). Poza krokami z sekcji [Uruchomienie](#uruchomienie) ustaw:
+
+   | Zmienna | Wartość |
+   |---|---|
+   | `COMPOSE_FILE` | `docker-compose.yaml:docker-compose.prod.yaml`, żeby każde polecenie `docker compose` na serwerze używało nakładki |
+   | `APP_URL` | `https://twoja-domena`, bez ukośnika na końcu |
+   | `APP_OPERATOR`, `APP_CONTACT` | operator usługi i adres kontaktowy pokazywane w `/privacy` i `/terms` |
+   | `SMTP_*` | prawdziwy serwer poczty, np. `SMTP_PORT=587` i `SMTP_ENCRYPTION=starttls` |
+   | `BASAL_MINI_URL`, `BASAL_PICO_URL` | adresy modeli na drugiej maszynie. Żeby modele liczyły na tym serwerze, zostaw je puste i ustaw `COMPOSE_PROFILES=local-models` |
+
+2. W Discord Developer Portal i Twitch Developer Console dodaj adresy powrotu z `https://` (sekcje [Discord](#discord) i [Twitch](#twitch)).
+3. Uruchom stos, sprawdź konfigurację i załóż konto administratora:
+
+   ```shell
+   docker compose up -d --build
+   docker compose exec -T php php bin/doctor.php
+   docker compose exec php php bin/create-admin.php admin
+   ```
+
+4. Zaloguj się na Twitchu kontem bota i otwórz `https://twoja-domena/auth/twitch/bot` (sekcja [Konto bota Twitcha](#konto-bota-twitcha)).
+
+Dobrze wiedzieć:
+
+- **Zapora:** porty publikowane przez Dockera omijają reguły `ufw`, dlatego jedynymi publicznymi portami są 80 i 443 Caddy'ego.
+- **Adres klienta:** Caddy przekazuje go w `X-Forwarded-For`, a Nginx ufa temu nagłówkowi tylko z sieci prywatnych, czyli od Caddy'ego. Dzięki temu limity żądań i log nieudanych logowań do `/admin` widzą prawdziwe IP. Bez IPv6 w sieci Dockera klienci łączący się przez IPv6 docierają z adresu jego bramy i dzielą jeden limit, więc w takim przypadku nie dodawaj rekordu AAAA.
+- **Aktualizacja:** `git pull`, a potem ponownie `docker compose up -d --build`. Nowe migracje wykona usługa `migrate`.
+- **Kopie zapasowe:** codziennie zapisuj zrzut bazy poza serwerem, np. `docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > chatwarden.dump`, a także wolumen `uploads-data` i kopię `.env`. Bez tego samego `APP_KEY` zapisanego tokenu konta bota Twitcha nie da się odczytać.
+
 ## Bezpieczeństwo i prywatność (Security Bingo)
 
 Karta Security Bingo z zajęć ma 25 pól. Panel nie ma rejestracji ani własnych haseł, bo użytkownicy logują się przez Discorda lub Twitcha, więc pola o rejestracji nie dotyczą projektu. Pola o logowaniu hasłem dotyczą konsoli `/admin`, która ma osobne konta w tabeli `admin_users`. Testy jednostkowe uruchamia `bin/test.php`, a testy E2E `tests/e2e/run.mjs` (zob. [Testy jednostkowe, E2E i CI](#testy-jednostkowe-e2e-i-ci)).
 
 |   | A | B | C | D | E |
 |---|---|---|---|---|---|
-| **1** | ✅ SQL injection | ✅ Brak enumeracji kont | ✅ Walidacja e-maila | ✅ Repozytoria przez DI | ❌ Tylko HTTPS |
+| **1** | ✅ SQL injection | ✅ Brak enumeracji kont | ✅ Walidacja e-maila | ✅ Repozytoria przez DI | ✅ Tylko HTTPS |
 | **2** | ✅ Logowanie tylko przez POST | ✅ CSRF w logowaniu | ➖ CSRF w rejestracji | ✅ Limity długości | ✅ Hash haseł |
 | **3** | ✅ Hasła poza logami | ✅ Nowe ID sesji | ✅ HttpOnly | ✅ Secure | ✅ SameSite |
 | **4** | ✅ Limit prób logowania | ✅ Złożoność hasła | ➖ Duplikat przy rejestracji | ✅ Escaping (XSS) | ✅ Bez stack trace |
 | **5** | ✅ Kody HTTP | ✅ Hasło poza widokami | ✅ Minimum danych | ✅ Wylogowanie | ✅ Log nieudanych logowań |
 
-✅ zrobione · ➖ nie dotyczy (brak rejestracji) · ❌ jeszcze brak
+✅ zrobione · ➖ nie dotyczy (brak rejestracji)
 
 | Pole | Jak to zrobiono | Dowód |
 |---|---|---|
@@ -457,7 +493,7 @@ Karta Security Bingo z zajęć ma 25 pól. Panel nie ma rejestracji ani własnyc
 | **B1** ✅ Nie zdradzam, czy konto istnieje | Zły login i złe hasło dają ten sam komunikat: „Nieprawidłowa nazwa użytkownika lub hasło”. Przy nieznanym loginie `password_verify()` sprawdza hash-atrapę, więc różnicy nie widać też w czasie odpowiedzi. | `AdminController::login()`, `AdminAuth::verifyPassword()`, `admin.login.invalid` w `config/lang/`; E2E „Standalone /admin enforces 403…”, krok 3 |
 | **C1** ✅ Walidacja formatu e-maila po stronie serwera | Do `/admin` loguje się nazwą użytkownika, a nie e-mailem. Adres e-mail podaje się przy raporcie tygodniowym i serwer sprawdza go przez `filter_var(..., FILTER_VALIDATE_EMAIL)`, zanim cokolwiek zapisze w bazie. | `SmtpClient::isValidEmail()`, `ReportSettings`; `ReportSettingsTest::testInvalidAddressIsRejectedBeforeTheDatabase` |
 | **D1** ✅ Repozytoria przez DI | Zamiast singletona projekt używa wstrzykiwania zależności, na które karta też pozwala. Kontroler tworzy jedno połączenie PDO na żądanie (`$this->pdo ??= ...`) i przekazuje je repozytoriom w konstruktorze. Usługa dostaje repozytorium przez interfejs, więc test podstawia atrapę bez bazy. | `AbstractPanelController::database()`, `ReportSettings` z interfejsem `ReportSettingsStore`; `ReportSettingsTest` |
-| **E1** ❌ Logowanie tylko przez HTTPS | Lokalnie aplikacja działa na `http://localhost:8080`, a Nginx nasłuchuje tylko na porcie 80. HTTPS ma zapewnić wdrożenie: certyfikat i przekierowanie z HTTP. Kod jest na to gotowy, bo przy HTTPS cookie sesji dostaje flagę `Secure` (D3). | `docker/nginx/nginx.conf`, `AppController::isHttps()` |
+| **E1** ✅ Logowanie tylko przez HTTPS | Na serwerze przed Nginxem stoi Caddy. Przekierowuje każde żądanie HTTP na HTTPS kodem `308`, sam odnawia certyfikat i wysyła `Strict-Transport-Security`, więc przeglądarka przez rok łączy się z serwisem tylko po HTTPS, a Nginx nie ma publicznego portu. Przy `APP_URL` z `https://` cookie sesji dostaje flagę `Secure` (D3). Lokalnie aplikacja działa po HTTP pod `http://localhost:8080` (sekcja [Wdrożenie](#wdrożenie-na-serwer-https)). | `docker/caddy/Caddyfile`, `docker-compose.prod.yaml`, `AppController::isHttps()` |
 | **A2** ✅ Logowanie przyjmuje dane tylko przez POST | Router rejestruje trasy osobno dla każdej metody: `GET /admin/login` tylko wyświetla formularz, a `POST /admin/login` go obsługuje. Inna metoda nie pasuje do żadnej trasy i dostaje `404`. Panel w ogóle nie przyjmuje haseł, bo logowanie odbywa się na stronie Discorda lub Twitcha, a wylogowanie działa tylko przez POST. | `public/index.php`, `Routing`; `RoutingTest::testOtherMethodOrUnknownPathMatchesNothing` |
 | **B2** ✅ CSRF token w formularzu logowania | Formularz `/admin/login` dostaje token CSRF jeszcze przed zalogowaniem. Serwer porównuje go przez `hash_equals()` i odrzuca żądanie bez tokenu albo z innej strony kodem `403`. Przy logowaniu przez Discorda i Twitcha tę rolę pełni losowy parametr `state`. Ten sam token chroni wszystkie formularze i żądania `fetch` w panelu. | `public/views/admin/login.html.php`, `AppController::hasValidCsrfToken()`, `AuthController::stateMatches()`; `AppControllerTest::testMissingWrongOrNonStringCsrfTokenIsRefused`, `AuthControllerTest::testOtherStateIsRefused`, E2E „POST without valid CSRF token is rejected with 403” |
 | **C2** ➖ CSRF token w formularzu rejestracji | Nie dotyczy: aplikacja nie ma rejestracji. Konta panelu pochodzą z Discorda lub Twitcha, a konto administratora zakłada operator poleceniem `bin/create-admin.php`. | `bin/create-admin.php` |
