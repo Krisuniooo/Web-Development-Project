@@ -6,7 +6,7 @@ declare(strict_types=1);
 // for how long or who gets it needs a change here too, with a new date.
 // A block is a paragraph, or a list of points; {app}, {operator} and {contact} come from config/app.php.
 return [
-    'updated' => '2026-12-08',
+    'updated' => '2026-12-10',
     'pl' => [
         [
             'heading' => 'Kto odpowiada za Twoje dane',
@@ -36,7 +36,7 @@ return [
                 'Gdy wiadomość łamie zasadę kanału, bot ją oznacza, usuwa albo wycisza autora (także po powtarzających się naruszeniach) i zapisuje to zdarzenie:',
                 [
                     'treść wiadomości oraz identyfikator i nazwę jej autora,',
-                    'kanał, identyfikator wiadomości i czas,',
+                    'kanał i czas,',
                     'złamaną zasadę, ocenę modelu i wykonaną akcję, a gdy akcja się nie udała, przyczynę podaną przez platformę.',
                 ],
                 'Zdarzenia widzą w panelu osoby, które mogą zarządzać danym serwerem albo kanałem. Jeśli moderator serwera oznaczy konkretne zdarzenie jako błędną decyzję modelu, to zdarzenie (w tym treść wiadomości i nazwę autora przez maksymalnie 30 dni, zanim zostaną automatycznie usunięte) widzą również administratorzy {app} w panelu /admin w celu diagnozy i poprawy jakości modeli moderacji. Na Discordzie przy autorach, którzy najczęściej łamią zasady, panel pokazuje ich awatar, pobierany na bieżąco z Discorda i niezapisywany w bazie danych.',
@@ -52,7 +52,7 @@ return [
         [
             'heading' => 'Zgłoszenia błędów',
             'blocks' => [
-                'Gdy osoba zarządzająca serwerem lub kanałem wyśle zgłoszenie błędu przez okno „Zgłoś błąd” w panelu, zapisujemy powiązanie z serwerem, identyfikator i nazwę zgłaszającego na platformie, tytuł, opis problemu oraz opcjonalnie przesłany zrzut ekranu. Każdy przesłany obraz jest ponownie kodowany przy zapisie, aby usunąć metadane EXIF (m.in. lokalizację GPS i informacje o urządzeniu), i zapisywany prywatnie poza katalogiem publicznym pod losową nazwą pliku.',
+                'Gdy osoba zarządzająca serwerem lub kanałem wyśle zgłoszenie błędu przez okno „Zgłoś błąd” w panelu, zapisujemy powiązanie z serwerem, nazwę zgłaszającego na platformie, tytuł, opis problemu oraz opcjonalnie przesłany zrzut ekranu. Każdy przesłany obraz jest ponownie kodowany przy zapisie, aby usunąć metadane EXIF (m.in. lokalizację GPS i informacje o urządzeniu), i zapisywany prywatnie poza katalogiem publicznym pod losową nazwą pliku.',
                 'Zgłoszenia błędów i dołączone do nich zrzuty ekranu widzą wyłącznie administratorzy {app} w panelu /admin. Przechowujemy je maksymalnie przez 90 dni (po tym czasie codzienne zadanie usuwa wpis z bazy wraz z plikiem zrzutu z dysku), albo krócej — do usunięcia przez administratora bądź automatycznego usunięcia serwera po 30 dniach od usunięcia bota (w każdym przypadku usuwany jest również plik zrzutu); można też wcześniej poprosić o ich usunięcie, pisząc na {contact}.',
             ],
         ],
@@ -142,7 +142,7 @@ return [
                 'When a message breaks a rule of the channel, the bot flags it, deletes it or times out the author (including after repeated offences) and stores the event:',
                 [
                     'the content of the message and the ID and name of its author,',
-                    'the channel, the ID of the message and the time,',
+                    'the channel and the time,',
                     'the rule it broke, the model\'s score and the action taken, and when the action failed, the reason the platform gave.',
                 ],
                 'The events are shown in the panel to the people who can manage that server or channel. When a server moderator marks a specific event as a wrong decision, {app} administrators can also review that flagged event (including its message content and author for up to 30 days, until automatically stripped) in /admin to diagnose and improve the moderation models. On Discord, next to the authors who break the rules most often, the panel shows their avatar, fetched from Discord when the page opens and not stored in a database.',
@@ -158,7 +158,7 @@ return [
         [
             'heading' => 'Bug reports',
             'blocks' => [
-                'When a server or channel manager submits a report through the "Report a bug" dialog in the panel, we store its server reference, the reporter\'s platform ID and display name, the summary, the description, and any optional screenshot. Uploaded images are re-encoded on upload to strip EXIF/GPS and other embedded metadata, then stored privately outside the public directory under a random filename.',
+                'When a server or channel manager submits a report through the "Report a bug" dialog in the panel, we store its server reference, the reporter\'s display name on the platform, the summary, the description, and any optional screenshot. Uploaded images are re-encoded on upload to strip EXIF/GPS and other embedded metadata, then stored privately outside the public directory under a random filename.',
                 'Bug reports and attached screenshots are visible only to {app} administrators in /admin. We keep them for up to 90 days (after which the daily cleanup job deletes both the database record and the screenshot file from disk), or less if deleted earlier by an administrator or when the server is automatically deleted 30 days after the bot is removed (the screenshot file is deleted in every case); you can also request earlier deletion via {contact}.',
             ],
         ],
