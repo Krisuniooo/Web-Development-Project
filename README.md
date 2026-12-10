@@ -40,6 +40,132 @@ flowchart LR
     Cron --> Mail
 ```
 
+## Baza danych (ERD)
+
+Schemat z `database/migrations/` (pełny eksport w `database/dump.sql`). `servers` to serwer Discorda albo kanał Twitcha, a `channels` to czat moderowany na nim: na Discordzie do dwóch (`slot` 1 lub 2), na Twitchu jeden. Zdarzenie moderacji zapisuje nazwę i ID kanału z chwili decyzji, bo slot można później przepiąć na inny kanał.
+
+```mermaid
+erDiagram
+    servers ||--o{ channels : "ma 0-2 (slot 1, 2)"
+    servers ||--o{ server_exempt_roles : "pomija role"
+    servers ||--o{ bug_reports : "zgłoszenia"
+    channels ||--o{ channel_rules : "reguła na kategorię"
+    channels ||--o{ channel_checks : "licznik na dzień"
+    channels ||--o{ moderation_events : "decyzje bota"
+
+    servers {
+        bigint id PK
+        text platform UK "discord | twitch"
+        text platform_server_id UK
+        text name
+        server_status status "active | removed"
+        boolean admins_exempt
+        boolean bot_is_moderator "Twitch: czy bot ma /mod"
+        text report_email "NULL = raport wyłączony"
+        chat_language report_language
+        timestamptz report_email_verified_at
+        text report_verify_token_hash "SHA-256 linku"
+        timestamptz report_verify_sent_at
+        timestamptz report_verify_expires_at
+        timestamptz report_sent_at
+        timestamptz report_manual_sent_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    channels {
+        bigint id PK
+        bigint server_id FK,UK
+        smallint slot UK "1 | 2"
+        text platform_channel_id UK
+        text name
+        moderation_model model "basal-pico tylko z en"
+        chat_language language
+        channel_status status "active | paused"
+        integer timeout_seconds "60-86400"
+        smallint escalation_after "0 | 2 | 3 | 5"
+        integer escalation_window_minutes "10-10080"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    channel_rules {
+        bigint channel_id PK,FK
+        moderation_category category PK "racism | harassment | profanity | scam"
+        moderation_level level "off | relaxed | balanced | strict"
+        moderation_action action "flag | delete | timeout"
+        timestamptz updated_at
+    }
+    channel_checks {
+        bigint channel_id PK,FK
+        date day PK
+        integer checked
+    }
+    moderation_events {
+        bigint id PK
+        bigint channel_id FK
+        text platform_channel_id "kanał w chwili decyzji"
+        text channel_name
+        text author_platform_id "NULL po 30 dniach"
+        text author_name "NULL po 30 dniach"
+        text content "NULL po 30 dniach"
+        moderation_category category
+        moderation_level level
+        text model
+        moderation_action action
+        float8 score
+        text failure "powód nieudanej akcji"
+        chat_language language
+        boolean is_wrong "oznaczona jako błędna"
+        timestamptz marked_wrong_at
+        timestamptz created_at
+    }
+    server_exempt_roles {
+        bigint server_id PK,FK
+        text platform_role_id PK
+    }
+    bug_reports {
+        bigint id PK
+        bigint server_id FK
+        text reporter_name
+        text title "3-120 znaków"
+        text description "10-2000 znaków"
+        text screenshot_path "losowa nazwa w storage/uploads/"
+        bug_report_status status "open | resolved"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    admin_users {
+        bigint id PK
+        text username UK "małe litery, 3-64"
+        text password_hash "Argon2id lub bcrypt"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    bot_accounts {
+        text platform PK "twitch"
+        text platform_user_id
+        text name
+        text refresh_token "zaszyfrowany APP_KEY"
+        text access_token "zaszyfrowany APP_KEY"
+        timestamptz access_expires_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    rate_limits {
+        text bucket "np. IP + login"
+        timestamptz hit_at
+    }
+    service_status {
+        text service PK "discord-bot | twitch-bot"
+        timestamptz seen_at "heartbeat"
+    }
+    schema_migrations {
+        text name PK
+        timestamptz applied_at
+    }
+```
+
+`UK` oznacza unikalne pary kolumn: (`platform`, `platform_server_id`), (`server_id`, `slot`) i (`server_id`, `platform_channel_id`). Tabele `admin_users`, `bot_accounts`, `rate_limits`, `service_status` i `schema_migrations` nie mają kluczy obcych: konto administratora jest niezależne od platform, a pozostałe obsługują bota, limity żądań i migracje. Widoki `bug_report_overview` i `wrong_decision_events` łączą zgłoszenia i błędne decyzje z serwerem oraz kanałem na potrzeby konsoli `/admin`.
+
 ## Uruchomienie
 
 ```shell
