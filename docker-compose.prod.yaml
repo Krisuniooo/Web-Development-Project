@@ -1,0 +1,48 @@
+# Production overlay for the VPS. Run with:
+#   docker compose -f docker-compose.yaml -f docker-compose.prod.yaml up -d --build
+#
+# Caddy serves the site at APP_URL (https://domain) over HTTPS: it gets and renews a Let's Encrypt certificate and
+# redirects HTTP to HTTPS. Only Caddy's ports 80 and 443 are published; the models run on another machine, which
+# BASAL_MINI_URL and BASAL_PICO_URL in .env point to. To run them on this machine's CPU instead, add
+# --profile local-models and leave both variables unset.
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # the site address for the Caddyfile, taken from .env: https://domain without a slash at the end
+      APP_URL: ${APP_URL:?set APP_URL in .env}
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # the certificates; losing them makes Caddy ask Let's Encrypt again, which limits how often it may
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - pg-network
+
+  # Nginx is reached only through Caddy. A published port would bypass the firewall, since Docker writes its own rules.
+  server:
+    ports: !reset []
+
+  # The bots keep on-failure: a reboot stops them with a non-zero code, so Docker starts them again, while a bot that
+  # stopped on purpose (exit code 0, e.g. Discord refused its token) stays down. Started every minute, it would
+  # pass Discord's limit of 1000 logins a day, and Discord would reset the token.
+  # cron never stops on purpose and runs the 30-day cleanup that /privacy promises, so it always comes back.
+  cron:
+    restart: unless-stopped
+
+  basal-mini:
+    profiles: ["local-models"]
+  basal-pico:
+    profiles: ["local-models"]
+
+volumes:
+  caddy-data:
+  caddy-config:

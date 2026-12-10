@@ -1,0 +1,15 @@
+# The site at APP_URL (https://domain), used by docker-compose.prod.yaml. Caddy gets and renews the certificate
+# and redirects HTTP to HTTPS by itself.
+{$APP_URL} {
+	encode zstd gzip
+
+	header {
+		# browsers use only HTTPS for this site for a year after the first visit
+		Strict-Transport-Security "max-age=31536000"
+		# no server name in the headers, as in Nginx (server_tokens off)
+		-Server
+	}
+
+	# Caddy sets X-Forwarded-For to the client's address and drops any the client sent; Nginx reads it from there
+	reverse_proxy server:80
+}
