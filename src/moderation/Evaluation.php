@@ -40,7 +40,7 @@ final class Evaluation
         return $result;
     }
 
-    /** Missed violations plus blocked clean messages. */
+    /** A missed violation and a blocked clean message weigh the same: neither is the cheaper mistake for a chat. */
     public static function mistakes(array $count): int
     {
         return $count['violations'] - $count['caught'] + $count['blocked'];

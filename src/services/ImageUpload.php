@@ -153,12 +153,13 @@ final class ImageUpload
             return ['extension' => null, 'mime' => null, 'error' => 'bugs.error.invalid_type'];
         }
 
-        // require the filename extension to match the detected binary image format
+        // a name that disagrees with the bytes is refused rather than trusted either way
         if (!in_array($rawExt, self::ALLOWED_EXTENSIONS[$mime], true)) {
             return ['extension' => null, 'mime' => null, 'error' => 'bugs.error.invalid_type'];
         }
 
-        // confirm valid raster image structure and sane dimensions
+        // finfo reads only the first bytes, so the header must also parse; the size limits keep
+        // the GD re-encoding in storeFile() from running out of memory on a small file that unpacks huge
         $dimensions = @getimagesize($path);
 
         if (

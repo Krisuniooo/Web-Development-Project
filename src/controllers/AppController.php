@@ -11,7 +11,7 @@ abstract class AppController
 {
     // any moment in the past, so the browser drops the cookie
     private const EXPIRED = 1;
-    // random bytes in the per-session CSRF token
+    // random bytes in the CSRF token of a session: enough that no other site guesses it
     private const CSRF_BYTES = 32;
 
     private ?Lang $lang = null;

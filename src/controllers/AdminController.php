@@ -47,7 +47,7 @@ final class AdminController extends AppController
 
         header('Cache-Control: no-store');
 
-        // issue a CSRF token for the login form
+        // the login form is sent by POST too, so it needs a CSRF token before anyone is logged in
         $this->startSession();
         $this->csrfToken();
 
@@ -129,7 +129,8 @@ final class AdminController extends AppController
 
         $now = time();
 
-        // regenerate session ID and clear any prior regular-user session data
+        // a new session ID, so one planted in the browser before the login is worthless,
+        // and nothing of a panel login in the same browser carries over into the console
         session_regenerate_id(true);
         $_SESSION = [
             'admin' => [

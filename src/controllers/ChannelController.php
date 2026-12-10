@@ -346,7 +346,7 @@ final class ChannelController extends AbstractPanelController
             $repository = new ServerRepository($this->database());
 
             if (!$hasRoles) {
-                // nothing is saved
+                // a form sent by hand on a platform without roles changes nothing
             } elseif (!$isExempt && DiscordClient::isId($roleId)) {
                 // Discord is not asked, so a role deleted there can still be taken off
                 $repository->removeExemptRole($user['platform'], $managedServer['id'], $roleId);

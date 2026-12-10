@@ -22,7 +22,7 @@
         button.addEventListener("click", () => dialog.close());
     });
 
-    // Clicking the backdrop outside the modal box closes it
+    // a click on the backdrop lands on the dialog itself, while one inside the box lands on its content
     dialog.addEventListener("click", (event) => {
         if (event.target === dialog) {
             dialog.close();

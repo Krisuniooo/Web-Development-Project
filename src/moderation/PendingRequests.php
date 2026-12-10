@@ -88,7 +88,7 @@ final class PendingRequests
         ];
     }
 
-    /** How many delayed retries are currently waiting to be sent. */
+    /** Read only by the tests, which check that MAX_DELAYED holds and that a retry leaves the list once it is due. */
     public function delayedCount(): int
     {
         return count($this->delayed);

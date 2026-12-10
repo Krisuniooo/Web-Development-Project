@@ -38,7 +38,7 @@ final class ModerationQueue
     /** @var array<string, list<array>> waiting messages grouped by channel key, ordered for round-robin fairness */
     private array $queues = [];
 
-    // total messages currently waiting across all channel queues
+    // kept beside $queues, so MAX_WAITING is checked without counting every channel's queue
     private int $waitingCount = 0;
 
     // how many messages are with the model now
@@ -113,13 +113,13 @@ final class ModerationQueue
         return $this->waitingCount === 0 && !$isBusy ? null : self::BUSY_SECONDS;
     }
 
-    /** How many messages are currently waiting in memory across all channels. */
+    /** Read only by the tests, which check that MAX_WAITING holds and that skipped or finished messages leave the queue. */
     public function waitingCount(): int
     {
         return $this->waitingCount;
     }
 
-    /** How many unique score entries are currently held in the in-memory LRU cache. */
+    /** Read only by the tests, which check that the cache never grows past SCORE_CACHE_SIZE. */
     public function cachedScoreCount(): int
     {
         return count($this->scoreCache);
