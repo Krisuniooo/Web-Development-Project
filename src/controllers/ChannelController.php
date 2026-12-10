@@ -278,7 +278,7 @@ final class ChannelController extends AbstractPanelController
             $channel = $this->postedChannel($repository, $user['platform'], $managedServer['id']);
             $rules = $channel === null || !$hasValidTimeout || !$hasValidEscalation || !$hasValidWindow
                 ? null
-                : $this->postedRules($channel->getId(), $posted);
+                : self::postedRules($channel->getId(), $posted, $this->ruleCategories(), $this->ruleLevels());
 
             if ($rules !== null) {
                 $repository->saveRules(
@@ -507,17 +507,19 @@ final class ChannelController extends AbstractPanelController
      * The rules a form sent for a channel: every category with a known level and an action the bot performs.
      * Null when any of them is missing or unknown, so nothing is saved then.
      *
+     * @param list<string> $categories
+     * @param list<string> $levels
      * @return list<ChannelRule>|null
      */
-    private function postedRules(int $channelId, array $posted): ?array
+    public static function postedRules(int $channelId, array $posted, array $categories, array $levels): ?array
     {
         $rules = [];
 
-        foreach ($this->ruleCategories() as $category) {
+        foreach ($categories as $category) {
             $level = $posted[$category]['level'] ?? null;
             $action = $posted[$category]['action'] ?? null;
 
-            if (!in_array($level, $this->ruleLevels(), true) || !in_array($action, self::RULE_ACTIONS, true)) {
+            if (!in_array($level, $levels, true) || !in_array($action, self::RULE_ACTIONS, true)) {
                 return null;
             }
 

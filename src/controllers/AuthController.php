@@ -420,6 +420,20 @@ final class AuthController extends AppController
     }
 
     /**
+     * Whether the state a platform sent back is the one saved in this browser's session for a step with this platform.
+     * It is what stops someone from logging a victim into the attacker's account with a link to the callback.
+     */
+    public static function stateMatches(mixed $saved, mixed $state, string $provider): bool
+    {
+        $expected = is_array($saved) ? ($saved['value'] ?? null) : null;
+
+        return is_string($expected)
+            && is_string($state)
+            && ($saved['provider'] ?? null) === $provider
+            && hash_equals($expected, $state);
+    }
+
+    /**
      * The one-time code a platform sent back with the user, its purpose, or why there is none: "cancelled" when they
      * said no, and "failed" for a return that does not match a step started in this browser for this platform, and
      * for one without a code.
@@ -431,16 +445,13 @@ final class AuthController extends AppController
         $this->startSession();
 
         $saved = $_SESSION['oauth_state'] ?? null;
-        $state = $_GET['state'] ?? null;
-        $expected = is_array($saved) ? ($saved['value'] ?? null) : null;
-        $savedProvider = is_array($saved) ? ($saved['provider'] ?? null) : null;
-        $purpose = is_array($saved) && is_string($saved['purpose'] ?? null) ? $saved['purpose'] : self::PURPOSE_LOGIN;
 
-        // the state proves this return belongs to a step started in this browser for this platform;
         // an unmatched return never consumes or exposes an in-flight step's state or purpose
-        if (!is_string($expected) || !is_string($state) || $savedProvider !== $provider || !hash_equals($expected, $state)) {
+        if (!self::stateMatches($saved, $_GET['state'] ?? null, $provider)) {
             return [null, 'failed', self::PURPOSE_LOGIN];
         }
+
+        $purpose = is_string($saved['purpose'] ?? null) ? $saved['purpose'] : self::PURPOSE_LOGIN;
 
         // a matched state works once, so a copied link cannot be replayed
         unset($_SESSION['oauth_state']);

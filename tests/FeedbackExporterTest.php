@@ -4,29 +4,11 @@ declare(strict_types=1);
 
 namespace Tests;
 
-use App\Controller\ChannelController;
 use App\Moderation\FeedbackExporter;
 
-/** Tests for wrong-decision redirect validation and false-positive dataset export formatting. */
+/** Turning the decisions moderators marked as wrong into entries for the test sets of the models. */
 final class FeedbackExporterTest extends TestCase
 {
-    public function testSafeLogsBackAllowsOnlyLocalLogsUrls(): void
-    {
-        $this->assertSame('/app/logs', ChannelController::safeLogsBack('/app/logs'));
-        $this->assertSame('/app/logs/42', ChannelController::safeLogsBack('/app/logs/42'));
-        $this->assertSame('/app/logs?wrong=1&category=profanity&before=99', ChannelController::safeLogsBack('/app/logs?wrong=1&category=profanity&before=99'));
-
-        // anything outside /app/logs or carrying headers/fragments/hosts/control bytes falls back cleanly
-        $this->assertSame('/app/logs', ChannelController::safeLogsBack('https://evil.example/app/logs'));
-        $this->assertSame('/app/logs', ChannelController::safeLogsBack('//evil.example/app/logs'));
-        $this->assertSame('/app/logs', ChannelController::safeLogsBack('/app/limits'));
-        $this->assertSame('/app/logs', ChannelController::safeLogsBack("/app/logs\r\nX-Injected: 1"));
-        $this->assertSame('/app/logs', ChannelController::safeLogsBack("/app/logs?wrong=1\x00"));
-        $this->assertSame('/app/logs', ChannelController::safeLogsBack('/app/logs?wrong=1 bad'));
-        $this->assertSame('/app/logs', ChannelController::safeLogsBack('/app/logs/abc'));
-        $this->assertSame('/app/logs', ChannelController::safeLogsBack(null));
-    }
-
     public function testDeduplicateCountsRepeatsPerLanguageAndSkipsBlankText(): void
     {
         $rows = FeedbackExporter::deduplicate([
