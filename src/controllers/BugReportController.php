@@ -73,7 +73,6 @@ final class BugReportController extends AbstractPanelController
             $created = $repository->createWithinDailyLimit(
                 $user['platform'],
                 $managedServer['id'],
-                $user['id'],
                 $user['name'],
                 $title,
                 $description,

@@ -6,7 +6,6 @@ namespace App\Repository;
 
 use App\Model\AdminUser;
 use App\Service\AdminAuth;
-use DateTimeImmutable;
 use PDO;
 
 /** Persistence for standalone /admin accounts stored in admin_users (usernames normalized to lowercase). */
@@ -19,7 +18,7 @@ final class AdminUserRepository
     public function findById(int $id): ?AdminUser
     {
         $statement = $this->pdo->prepare(
-            'SELECT id, username, password_hash, role, last_login_at, created_at
+            'SELECT id, username, password_hash
              FROM admin_users
              WHERE id = :id
              LIMIT 1',
@@ -33,7 +32,7 @@ final class AdminUserRepository
     public function findByUsername(string $username): ?AdminUser
     {
         $statement = $this->pdo->prepare(
-            'SELECT id, username, password_hash, role, last_login_at, created_at
+            'SELECT id, username, password_hash
              FROM admin_users
              WHERE username = :username
              LIMIT 1',
@@ -48,10 +47,10 @@ final class AdminUserRepository
     public function upsert(string $username, string $passwordHash): AdminUser
     {
         $statement = $this->pdo->prepare(
-            "INSERT INTO admin_users (username, password_hash, role)
-             VALUES (:username, :password_hash, 'admin')
+            'INSERT INTO admin_users (username, password_hash)
+             VALUES (:username, :password_hash)
              ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash
-             RETURNING id, username, password_hash, role, last_login_at, created_at",
+             RETURNING id, username, password_hash',
         );
         $statement->execute([
             'username' => AdminAuth::normalizeUsername($username),
@@ -73,12 +72,6 @@ final class AdminUserRepository
         ]);
     }
 
-    public function recordLogin(int $id): void
-    {
-        $statement = $this->pdo->prepare('UPDATE admin_users SET last_login_at = now() WHERE id = :id');
-        $statement->execute(['id' => $id]);
-    }
-
     /** @param array<string, mixed> $row */
     private static function hydrate(array $row): AdminUser
     {
@@ -86,9 +79,6 @@ final class AdminUserRepository
             id: (int) $row['id'],
             username: (string) $row['username'],
             passwordHash: (string) $row['password_hash'],
-            role: (string) $row['role'],
-            lastLoginAt: is_string($row['last_login_at'] ?? null) ? new DateTimeImmutable($row['last_login_at']) : null,
-            createdAt: is_string($row['created_at'] ?? null) ? new DateTimeImmutable($row['created_at']) : null,
         );
     }
 }

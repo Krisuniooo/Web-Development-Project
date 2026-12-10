@@ -494,7 +494,6 @@ abstract class Moderator
                 $settings['channelId'],
                 $message['channelId'],
                 $settings['name'],
-                $message['id'],
                 $message['authorId'],
                 $message['authorName'],
                 $category,

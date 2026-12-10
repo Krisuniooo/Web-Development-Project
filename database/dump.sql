@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict q6FfEwQ2WpXgCNPBkgviVxxIqGOfgiexe255Qejowqze9aeOkZd6684OXS0vpLE
+\restrict 6Ve3ciDSr7KI6PwAYb80Rz2doHVUShfiGzTw6zNRaZJN5aukFL9Ar0FJqXGeVlo
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -33,7 +33,6 @@ DROP TRIGGER IF EXISTS bot_accounts_set_updated_at ON public.bot_accounts;
 DROP TRIGGER IF EXISTS admin_users_set_updated_at ON public.admin_users;
 DROP INDEX IF EXISTS public.moderation_events_wrong_marked_idx;
 DROP INDEX IF EXISTS public.moderation_events_unstripped_created_at_idx;
-DROP INDEX IF EXISTS public.moderation_events_is_wrong_idx;
 DROP INDEX IF EXISTS public.moderation_events_channel_wrong_id_idx;
 DROP INDEX IF EXISTS public.moderation_events_channel_platform_id_idx;
 DROP INDEX IF EXISTS public.moderation_events_channel_id_id_idx;
@@ -126,8 +125,7 @@ CREATE TYPE public.chat_language AS ENUM (
 CREATE TYPE public.moderation_action AS ENUM (
     'flag',
     'delete',
-    'timeout',
-    'ban'
+    'timeout'
 );
 
 
@@ -201,11 +199,8 @@ CREATE TABLE public.admin_users (
     id bigint NOT NULL,
     username text NOT NULL,
     password_hash text NOT NULL,
-    role text DEFAULT 'admin'::text NOT NULL,
-    last_login_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT admin_users_role_check CHECK ((role = 'admin'::text)),
     CONSTRAINT admin_users_username_check CHECK (((char_length(username) >= 3) AND (char_length(username) <= 64))),
     CONSTRAINT admin_users_username_lower CHECK ((username = lower(username)))
 );
@@ -248,7 +243,6 @@ CREATE TABLE public.bot_accounts (
 CREATE TABLE public.bug_reports (
     id bigint NOT NULL,
     server_id bigint NOT NULL,
-    reporter_platform_id text NOT NULL,
     reporter_name text NOT NULL,
     title text NOT NULL,
     description text NOT NULL,
@@ -293,18 +287,14 @@ CREATE TABLE public.servers (
 
 CREATE VIEW public.bug_report_overview AS
  SELECT b.id,
-    b.server_id,
     s.platform,
-    s.platform_server_id,
     s.name AS server_name,
-    b.reporter_platform_id,
     b.reporter_name,
     b.title,
     b.description,
     b.screenshot_path,
     b.status,
-    b.created_at,
-    b.updated_at
+    b.created_at
    FROM (public.bug_reports b
      JOIN public.servers s ON ((s.id = b.server_id)));
 
@@ -401,7 +391,6 @@ CREATE TABLE public.moderation_events (
     channel_id bigint NOT NULL,
     platform_channel_id text NOT NULL,
     channel_name text NOT NULL,
-    platform_message_id text NOT NULL,
     author_platform_id text,
     author_name text,
     category public.moderation_category NOT NULL,
@@ -519,28 +508,12 @@ ALTER TABLE ONLY public.bug_reports ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
--- Data for Name: admin_users; Type: TABLE DATA; Schema: public; Owner: -
---
-
-COPY public.admin_users (id, username, password_hash, role, last_login_at, created_at, updated_at) FROM stdin;
-\.
-
-
---
--- Data for Name: bot_accounts; Type: TABLE DATA; Schema: public; Owner: -
---
-
-COPY public.bot_accounts (platform, platform_user_id, name, refresh_token, access_token, access_expires_at, created_at, updated_at) FROM stdin;
-\.
-
-
---
 -- Data for Name: bug_reports; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.bug_reports (id, server_id, reporter_platform_id, reporter_name, title, description, screenshot_path, created_at, status, updated_at) FROM stdin;
-1	1	200000000000000001	DemoMod	Edited phishing link took 4 seconds to delete	A member edited a clean message into a crypto giveaway link on #general. The bot removed it after a brief delay.	\N	2026-12-07 19:15:00+00	open	2026-12-08 23:49:00.591509+00
-2	2	900000001	DemoStreamer	Twitch /mod reminder shown after re-modding bot	Reminder cleared automatically after the next 60-second moderator sync cycle.	\N	2026-12-06 11:30:00+00	resolved	2026-12-08 23:49:00.591509+00
+COPY public.bug_reports (id, server_id, reporter_name, title, description, screenshot_path, created_at, status, updated_at) FROM stdin;
+1	1	DemoMod	Edited phishing link took 4 seconds to delete	A member edited a clean message into a crypto giveaway link on #general. The bot removed it after a brief delay.	\N	2026-12-07 19:15:00+00	open	2026-12-08 23:49:00.591509+00
+2	2	DemoStreamer	Twitch /mod reminder shown after re-modding bot	Reminder cleared automatically after the next 60-second moderator sync cycle.	\N	2026-12-06 11:30:00+00	resolved	2026-12-08 23:49:00.591509+00
 \.
 
 
@@ -597,13 +570,13 @@ COPY public.channels (id, server_id, slot, platform_channel_id, name, model, lan
 -- Data for Name: moderation_events; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.moderation_events (id, channel_id, platform_channel_id, channel_name, platform_message_id, author_platform_id, author_name, category, level, model, action, content, score, failure, created_at, is_wrong, marked_wrong_at, language) FROM stdin;
-1	1	500000000000000001	general	600000000000000001	700000000000000001	DemoChatter1	scam	balanced	basal-mini	delete	Free Nitro giveaway! Claim fast at scam-demo.invalid/gift	0.96	\N	2026-12-06 14:10:00+00	f	\N	pl
-2	1	500000000000000001	general	600000000000000002	700000000000000002	DemoChatter2	harassment	balanced	basal-mini	delete	Synthetic sample toxic insult for demo log.	0.91	\N	2026-12-06 18:22:00+00	f	\N	pl
-3	1	500000000000000001	general	600000000000000003	700000000000000002	DemoChatter2	harassment	balanced	basal-mini	timeout	Synthetic repeat insult triggering escalation.	0.93	\N	2026-12-06 18:25:00+00	f	\N	pl
-4	1	500000000000000001	general	600000000000000004	700000000000000003	DemoGamer	profanity	relaxed	basal-mini	flag	This raid boss destroyed our team again!	0.74	\N	2026-12-07 08:50:00+00	t	2026-12-07 09:05:00+00	pl
-5	1	500000000000000001	general	600000000000000005	700000000000000004	DemoSpammer	racism	balanced	basal-mini	timeout	Synthetic sample hate-speech message for demo.	0.95	\N	2026-12-07 15:40:00+00	f	\N	pl
-6	1	500000000000000001	general	600000000000000006	700000000000000005	DemoTrader	scam	balanced	basal-mini	flag	Check out the official patch notes link on discord.com!	0.72	\N	2026-12-07 17:00:00+00	t	2026-12-07 17:12:00+00	pl
+COPY public.moderation_events (id, channel_id, platform_channel_id, channel_name, author_platform_id, author_name, category, level, model, action, content, score, failure, created_at, is_wrong, marked_wrong_at, language) FROM stdin;
+1	1	500000000000000001	general	700000000000000001	DemoChatter1	scam	balanced	basal-mini	delete	Free Nitro giveaway! Claim fast at scam-demo.invalid/gift	0.96	\N	2026-12-06 14:10:00+00	f	\N	pl
+2	1	500000000000000001	general	700000000000000002	DemoChatter2	harassment	balanced	basal-mini	delete	Synthetic sample toxic insult for demo log.	0.91	\N	2026-12-06 18:22:00+00	f	\N	pl
+3	1	500000000000000001	general	700000000000000002	DemoChatter2	harassment	balanced	basal-mini	timeout	Synthetic repeat insult triggering escalation.	0.93	\N	2026-12-06 18:25:00+00	f	\N	pl
+4	1	500000000000000001	general	700000000000000003	DemoGamer	profanity	relaxed	basal-mini	flag	This raid boss destroyed our team again!	0.74	\N	2026-12-07 08:50:00+00	t	2026-12-07 09:05:00+00	pl
+5	1	500000000000000001	general	700000000000000004	DemoSpammer	racism	balanced	basal-mini	timeout	Synthetic sample hate-speech message for demo.	0.95	\N	2026-12-07 15:40:00+00	f	\N	pl
+6	1	500000000000000001	general	700000000000000005	DemoTrader	scam	balanced	basal-mini	flag	Check out the official patch notes link on discord.com!	0.72	\N	2026-12-07 17:00:00+00	t	2026-12-07 17:12:00+00	pl
 \.
 
 
@@ -637,6 +610,7 @@ COPY public.schema_migrations (name, applied_at) FROM stdin;
 0015_report_manual_sent_at	2026-12-08 23:49:00.379764+00
 0016_rate_limits	2026-12-08 23:49:00.448776+00
 0017_cleanup_and_admin_indexes	2026-12-08 23:49:00.524399+00
+0018_remove_unused	2026-12-10 11:30:12.764753+00
 \.
 
 
@@ -930,13 +904,6 @@ CREATE INDEX moderation_events_channel_wrong_id_idx ON public.moderation_events 
 
 
 --
--- Name: moderation_events_is_wrong_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX moderation_events_is_wrong_idx ON public.moderation_events USING btree (id DESC) WHERE is_wrong;
-
-
---
 -- Name: moderation_events_unstripped_created_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1044,5 +1011,5 @@ ALTER TABLE ONLY public.server_exempt_roles
 -- PostgreSQL database dump complete
 --
 
-\unrestrict q6FfEwQ2WpXgCNPBkgviVxxIqGOfgiexe255Qejowqze9aeOkZd6684OXS0vpLE
+\unrestrict 6Ve3ciDSr7KI6PwAYb80Rz2doHVUShfiGzTw6zNRaZJN5aukFL9Ar0FJqXGeVlo
 

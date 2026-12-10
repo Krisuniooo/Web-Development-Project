@@ -117,7 +117,7 @@ if ($error !== null) {
 try {
     $pdo = (new Database())->connect();
     $admin = (new AdminUserRepository($pdo))->upsert($username, AdminAuth::hashPassword($password));
-    echo sprintf("Saved admin account '%s' (id=%d, role=%s).\n", $admin->getUsername(), $admin->getId(), $admin->getRole());
+    echo sprintf("Saved admin account '%s' (id=%d).\n", $admin->getUsername(), $admin->getId());
 } catch (Throwable $exception) {
     fwrite(STDERR, 'Failed to save admin account: ' . strtok($exception->getMessage(), "\n") . "\n");
     exit(1);

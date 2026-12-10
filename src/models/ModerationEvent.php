@@ -13,7 +13,6 @@ final class ModerationEvent
         private int $channelId,
         private string $platformChannelId,
         private string $channelName,
-        private string $platformMessageId,
         // null, like the content, once bin/cleanup.php has removed them from an old event
         private ?string $authorPlatformId,
         private ?string $authorName,
@@ -51,11 +50,6 @@ final class ModerationEvent
     public function getChannelName(): string
     {
         return $this->channelName;
-    }
-
-    public function getPlatformMessageId(): string
-    {
-        return $this->platformMessageId;
     }
 
     public function getAuthorPlatformId(): ?string

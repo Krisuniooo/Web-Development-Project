@@ -342,10 +342,10 @@ final class ModerationEventRepository
     {
         $statement = $this->pdo->prepare(
             'INSERT INTO moderation_events (
-                channel_id, platform_channel_id, channel_name, platform_message_id, author_platform_id, author_name,
+                channel_id, platform_channel_id, channel_name, author_platform_id, author_name,
                 category, level, model, language, action, content, score, failure
              ) VALUES (
-                :channel_id, :platform_channel_id, :channel_name, :platform_message_id, :author_platform_id, :author_name,
+                :channel_id, :platform_channel_id, :channel_name, :author_platform_id, :author_name,
                 :category, :level, :model, :language, :action, :content, :score, :failure
              )',
         );
@@ -353,7 +353,6 @@ final class ModerationEventRepository
             'channel_id' => $event->getChannelId(),
             'platform_channel_id' => $event->getPlatformChannelId(),
             'channel_name' => $event->getChannelName(),
-            'platform_message_id' => $event->getPlatformMessageId(),
             'author_platform_id' => $event->getAuthorPlatformId(),
             'author_name' => $event->getAuthorName(),
             'category' => $event->getCategory(),
@@ -406,7 +405,6 @@ final class ModerationEventRepository
             (int) $row['channel_id'],
             $row['platform_channel_id'],
             $row['channel_name'],
-            $row['platform_message_id'],
             $row['author_platform_id'],
             $row['author_name'],
             $row['category'],

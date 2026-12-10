@@ -35,7 +35,7 @@ final class AdminController extends AppController
     private const LIST_LIMIT = 100;
 
     private ?PDO $pdo = null;
-    /** @var array{id: int, username: string, role: string, fingerprint: string, startedAt: int}|null */
+    /** @var array{id: int, username: string, fingerprint: string, startedAt: int}|null */
     private ?array $verifiedAdmin = null;
     private bool $adminChecked = false;
 
@@ -135,19 +135,12 @@ final class AdminController extends AppController
             'admin' => [
                 'id' => $account->getId(),
                 'username' => $account->getUsername(),
-                'role' => $account->getRole(),
                 'fingerprint' => AdminAuth::sessionFingerprint($effectiveHash),
                 'startedAt' => $now,
             ],
             'lastActivity' => $now,
         ];
         $this->csrfToken();
-
-        try {
-            $repo->recordLogin($account->getId());
-        } catch (RuntimeException $exception) {
-            Log::error('Could not record admin last_login_at', $exception);
-        }
 
         $this->redirect(self::ADMIN_URL);
     }
@@ -332,7 +325,7 @@ final class AdminController extends AppController
      * Validates the active admin session against both timeouts and the live admin_users row,
      * so deleting an admin or changing their password revokes active sessions immediately.
      *
-     * @return array{id: int, username: string, role: string, fingerprint: string, startedAt: int}|null
+     * @return array{id: int, username: string, fingerprint: string, startedAt: int}|null
      */
     private function loggedInAdmin(): ?array
     {
@@ -353,7 +346,6 @@ final class AdminController extends AppController
             !is_array($admin)
             || !is_int($admin['id'] ?? null)
             || !is_string($admin['username'] ?? null)
-            || ($admin['role'] ?? null) !== 'admin'
             || !is_string($admin['fingerprint'] ?? null)
             || !is_int($admin['startedAt'] ?? null)
         ) {
@@ -379,7 +371,6 @@ final class AdminController extends AppController
 
         if (
             $live === null
-            || $live->getRole() !== 'admin'
             || !hash_equals($admin['fingerprint'], AdminAuth::sessionFingerprint($live->getPasswordHash()))
         ) {
             $this->endSession();
@@ -397,7 +388,7 @@ final class AdminController extends AppController
      * - logged-in regular USER (Discord/Twitch) without an admin session -> 403 Forbidden
      * - unauthenticated guest -> 303 redirect to /admin/login
      *
-     * @return array{id: int, username: string, role: string, fingerprint: string, startedAt: int}
+     * @return array{id: int, username: string, fingerprint: string, startedAt: int}
      */
     private function requireAdmin(): array
     {
@@ -415,7 +406,7 @@ final class AdminController extends AppController
         $this->redirect(self::LOGIN_URL);
     }
 
-    /** @return array{id: int, username: string, role: string, fingerprint: string, startedAt: int} */
+    /** @return array{id: int, username: string, fingerprint: string, startedAt: int} */
     private function requireAdminForm(): array
     {
         if (!$this->isSameOriginRequest()) {

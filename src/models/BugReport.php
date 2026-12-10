@@ -15,8 +15,6 @@ final class BugReport
 
     public function __construct(
         private int $id,
-        private int $serverId,
-        private string $reporterPlatformId,
         private string $reporterName,
         private string $title,
         private string $description,
@@ -25,23 +23,12 @@ final class BugReport
         private string $status = self::STATUS_OPEN,
         private ?string $platform = null,
         private ?string $serverName = null,
-        private ?DateTimeImmutable $updatedAt = null,
     ) {
     }
 
     public function getId(): int
     {
         return $this->id;
-    }
-
-    public function getServerId(): int
-    {
-        return $this->serverId;
-    }
-
-    public function getReporterPlatformId(): string
-    {
-        return $this->reporterPlatformId;
     }
 
     public function getReporterName(): string
@@ -82,10 +69,5 @@ final class BugReport
     public function getServerName(): ?string
     {
         return $this->serverName;
-    }
-
-    public function getUpdatedAt(): ?DateTimeImmutable
-    {
-        return $this->updatedAt;
     }
 }

@@ -28,7 +28,6 @@ final class BugReportRepository
     public function createWithinDailyLimit(
         string $platform,
         string $platformServerId,
-        string $reporterPlatformId,
         string $reporterName,
         string $title,
         string $description,
@@ -72,14 +71,12 @@ final class BugReportRepository
             }
 
             $insertStmt = $this->pdo->prepare(
-                'INSERT INTO bug_reports (server_id, reporter_platform_id, reporter_name, title, description, screenshot_path)
-                 VALUES (:server_id, :reporter_id, :reporter_name, :title, :description, :screenshot_path)
-                 RETURNING id, server_id, reporter_platform_id, reporter_name, title, description,
-                           screenshot_path, status, created_at, updated_at',
+                'INSERT INTO bug_reports (server_id, reporter_name, title, description, screenshot_path)
+                 VALUES (:server_id, :reporter_name, :title, :description, :screenshot_path)
+                 RETURNING id, reporter_name, title, description, screenshot_path, status, created_at',
             );
             $insertStmt->execute([
                 'server_id' => (int) $serverId,
-                'reporter_id' => $reporterPlatformId,
                 'reporter_name' => $reporterName,
                 'title' => $title,
                 'description' => $description,
@@ -115,8 +112,7 @@ final class BugReportRepository
         $where = $hasStatus ? 'WHERE status = :status' : '';
 
         $statement = $this->pdo->prepare(
-            "SELECT id, server_id, platform, server_name, reporter_platform_id, reporter_name,
-                    title, description, screenshot_path, status, created_at, updated_at
+            "SELECT id, platform, server_name, reporter_name, title, description, screenshot_path, status, created_at
              FROM bug_report_overview
              $where
              ORDER BY status ASC, created_at DESC, id DESC
@@ -156,8 +152,7 @@ final class BugReportRepository
     public function findById(int $id): ?BugReport
     {
         $statement = $this->pdo->prepare(
-            'SELECT id, server_id, platform, server_name, reporter_platform_id, reporter_name,
-                    title, description, screenshot_path, status, created_at, updated_at
+            'SELECT id, platform, server_name, reporter_name, title, description, screenshot_path, status, created_at
              FROM bug_report_overview
              WHERE id = :id',
         );
@@ -328,8 +323,6 @@ final class BugReportRepository
     {
         return new BugReport(
             id: (int) $row['id'],
-            serverId: (int) $row['server_id'],
-            reporterPlatformId: (string) $row['reporter_platform_id'],
             reporterName: (string) $row['reporter_name'],
             title: (string) $row['title'],
             description: (string) $row['description'],
@@ -338,7 +331,6 @@ final class BugReportRepository
             status: is_string($row['status'] ?? null) ? $row['status'] : BugReport::STATUS_OPEN,
             platform: is_string($row['platform'] ?? null) ? $row['platform'] : null,
             serverName: is_string($row['server_name'] ?? null) ? $row['server_name'] : null,
-            updatedAt: is_string($row['updated_at'] ?? null) ? new DateTimeImmutable($row['updated_at']) : null,
         );
     }
 }
