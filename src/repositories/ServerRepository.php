@@ -418,42 +418,6 @@ final class ServerRepository implements ReportSettingsStore
         ];
     }
 
-    /** Database-backed per-server cooldown check for manual weekly summary sends (cannot be bypassed by dropping cookies). */
-    public function hasRecentManualReportSent(string $platform, string $platformServerId, int $cooldownSeconds): bool
-    {
-        $statement = $this->pdo->prepare(
-            'SELECT 1 FROM servers
-             WHERE platform = :platform
-               AND platform_server_id = :platform_server_id
-               AND report_manual_sent_at IS NOT NULL
-               AND report_manual_sent_at > now() - make_interval(secs => :seconds)',
-        );
-        $statement->bindValue('platform', $platform);
-        $statement->bindValue('platform_server_id', $platformServerId);
-        $statement->bindValue('seconds', $cooldownSeconds, PDO::PARAM_INT);
-        $statement->execute();
-
-        return $statement->fetchColumn() !== false;
-    }
-
-    /** Database-backed per-server cooldown check for confirmation emails (prevents spamming verification links). */
-    public function hasRecentReportVerification(string $platform, string $platformServerId, int $cooldownSeconds): bool
-    {
-        $statement = $this->pdo->prepare(
-            'SELECT 1 FROM servers
-             WHERE platform = :platform
-               AND platform_server_id = :platform_server_id
-               AND report_verify_sent_at IS NOT NULL
-               AND report_verify_sent_at > now() - make_interval(secs => :seconds)',
-        );
-        $statement->bindValue('platform', $platform);
-        $statement->bindValue('platform_server_id', $platformServerId);
-        $statement->bindValue('seconds', $cooldownSeconds, PDO::PARAM_INT);
-        $statement->execute();
-
-        return $statement->fetchColumn() !== false;
-    }
-
     /**
      * Atomically claims a manual "Send test summary now" slot for a verified server outside any SMTP transaction,
      * preventing concurrent sessions from multiplying manual report emails and leaving report_sent_at untouched.
@@ -485,19 +449,6 @@ final class ServerRepository implements ReportSettingsStore
     {
         $statement = $this->pdo->prepare(
             'UPDATE servers SET report_sent_at = now()
-             WHERE platform = :platform AND platform_server_id = :platform_server_id',
-        );
-        $statement->execute([
-            'platform' => $platform,
-            'platform_server_id' => $platformServerId,
-        ]);
-    }
-
-    /** Records a manual "Send test summary now" delivery without affecting the scheduled weekly cron cadence. */
-    public function markManualReportSent(string $platform, string $platformServerId): void
-    {
-        $statement = $this->pdo->prepare(
-            'UPDATE servers SET report_manual_sent_at = now()
              WHERE platform = :platform AND platform_server_id = :platform_server_id',
         );
         $statement->execute([

@@ -69,11 +69,6 @@ final class BugReport
         return $this->createdAt;
     }
 
-    public function getStatus(): string
-    {
-        return $this->status;
-    }
-
     public function isResolved(): bool
     {
         return $this->status === self::STATUS_RESOLVED;

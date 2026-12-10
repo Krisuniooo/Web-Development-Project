@@ -54,19 +54,8 @@ final class DiscordBotClient
     }
 
     /**
-     * The server's text channels the bot can see, in the order of Discord's sidebar.
-     *
-     * @return list<array{id: string, name: string}>
-     */
-    public function fetchVisibleTextChannels(string $serverId): array
-    {
-        [$guild, $member, $channels] = $this->fetchGuildChannelsData($serverId);
-
-        return DiscordChannels::visibleText($guild, $member, $channels);
-    }
-
-    /**
-     * Same visible text channels with whether the bot can delete messages in each channel and time out members.
+     * The server's text channels the bot can see, in the order of Discord's sidebar, with whether the bot can
+     * delete messages in each channel and time out members.
      *
      * @return list<array{id: string, name: string, canDelete: bool, canTimeout: bool}>
      */
