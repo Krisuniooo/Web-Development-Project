@@ -74,7 +74,7 @@ final class AdminController extends AppController
             exit;
         }
 
-        $username = trim((string) ($_POST['username'] ?? ''));
+        $username = AdminAuth::normalizeUsername((string) ($_POST['username'] ?? ''));
         $password = (string) ($_POST['password'] ?? '');
         $clientIp = is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : '';
         $rateLimitBuckets = self::loginRateLimitBuckets($username, $clientIp);

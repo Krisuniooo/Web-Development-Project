@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Model\AdminUser;
-use App\Service\AdminAuth;
 use PDO;
 
-/** Persistence for standalone /admin accounts stored in admin_users (usernames normalized to lowercase). */
+/**
+ * Persistence for standalone /admin accounts stored in admin_users. Usernames come already normalized by
+ * AdminAuth::normalizeUsername(), so this layer does not depend on the services; a CHECK refuses any that is not lowercase.
+ */
 final class AdminUserRepository
 {
     public function __construct(private PDO $pdo)
@@ -37,13 +39,13 @@ final class AdminUserRepository
              WHERE username = :username
              LIMIT 1',
         );
-        $statement->execute(['username' => AdminAuth::normalizeUsername($username)]);
+        $statement->execute(['username' => $username]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
 
         return is_array($row) ? self::hydrate($row) : null;
     }
 
-    /** Inserts a new admin account or updates the password hash of an existing one (case-insensitive username). */
+    /** Inserts a new admin account or updates the password hash of an existing one with this username. */
     public function upsert(string $username, string $passwordHash): AdminUser
     {
         $statement = $this->pdo->prepare(
@@ -53,7 +55,7 @@ final class AdminUserRepository
              RETURNING id, username, password_hash',
         );
         $statement->execute([
-            'username' => AdminAuth::normalizeUsername($username),
+            'username' => $username,
             'password_hash' => $passwordHash,
         ]);
 
