@@ -65,7 +65,7 @@
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-background);
   font: inherit;
   font-size: var(--font-size-sm);
   font-weight: 700;
@@ -269,7 +269,7 @@
 .admin-tab.is-active .admin-count,
 .admin-filter.is-active .admin-count {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-background);
 }
 
 .admin-empty {
@@ -414,7 +414,7 @@
 .admin-btn.is-delete-confirm {
   border-color: var(--color-danger);
   background: var(--color-danger);
-  color: #fff;
+  color: var(--color-background);
 }
 .admin-btn.is-delete-confirm:hover {
   opacity: 0.9;

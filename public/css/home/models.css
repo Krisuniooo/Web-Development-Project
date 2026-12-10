@@ -161,9 +161,10 @@
   filter: grayscale(1);
   opacity: 0.5;
 }
+/* the grey logo shows the model is not available; its name stays muted, not disabled grey, so it is readable at 4.5:1 */
 .models-orbit-item.is-pro .models-orbit-item--label,
 .models-orbit-item.is-pro .models-orbit-item--size {
-  color: var(--color-disabled);
+  color: var(--color-muted);
 }
 
 .models-orbit-item {

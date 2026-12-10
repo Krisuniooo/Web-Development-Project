@@ -69,8 +69,9 @@
   --color-border: #D6D9EE;
   --color-accent: #4C5BEA;
   --color-accent-strong: #3746D6;
-  --color-success: #0E9F6E;
-  --color-danger: #D92D4C;
+  /* dark enough for 4.5:1 as text on the light background and on their own tinted pills, and under light text */
+  --color-success: #0A7A54;
+  --color-danger: #CC2240;
 
   /* ASCII eye variables */
   --color-eye-sclera: #8D94C6;

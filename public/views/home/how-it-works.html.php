@@ -30,7 +30,7 @@
                 </div>
             </div>
             <h3><?= $t('home.how.platform') ?></h3>
-            <span class="how-it-works--number">1</span>
+            <span class="how-it-works--number" aria-hidden="true">1</span>
         </li>
         <li class="how-it-works--item">
             <div class="how-it-works--scene" aria-hidden="true">
@@ -51,7 +51,7 @@
                 <?php endforeach; ?>
             </div>
             <h3><?= $t('home.how.model') ?></h3>
-            <span class="how-it-works--number">2</span>
+            <span class="how-it-works--number" aria-hidden="true">2</span>
         </li>
         <li class="how-it-works--item">
             <div class="how-it-works--scene" aria-hidden="true">
@@ -90,7 +90,7 @@
                 </div>
             </div>
             <h3><?= $t('home.how.limits') ?></h3>
-            <span class="how-it-works--number">3</span>
+            <span class="how-it-works--number" aria-hidden="true">3</span>
         </li>
     </ol>
 </section>
