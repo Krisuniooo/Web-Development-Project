@@ -84,6 +84,7 @@ final class AdminController extends AppController
             $rateLimits = new RateLimitRepository($pdo);
 
             if ($this->isLoginRateLimited($rateLimits, $rateLimitBuckets)) {
+                Log::audit(self::refusedLoginLogLine($username, $clientIp, isRateLimited: true));
                 $_SESSION['adminLoginError'] = 'admin.login.rate_limit';
                 $this->redirect(self::LOGIN_URL);
             }
@@ -99,6 +100,7 @@ final class AdminController extends AppController
         // always run verifyPassword (even on unknown username) so response time does not leak account existence
         if (!AdminAuth::verifyPassword($password, $account?->getPasswordHash()) || $account === null) {
             $this->recordFailedLogin($rateLimits, $rateLimitBuckets);
+            Log::audit(self::refusedLoginLogLine($username, $clientIp, isRateLimited: false));
             $_SESSION['adminLoginError'] = 'admin.login.invalid';
             $this->redirect(self::LOGIN_URL);
         }
@@ -465,6 +467,20 @@ final class AdminController extends AppController
         }
 
         return $buckets;
+    }
+
+    /**
+     * The audit line for a refused login: who tried and from where, never the password. A username no account
+     * can have is not quoted, so any text typed into the form cannot fill the log.
+     */
+    public static function refusedLoginLogLine(string $username, string $clientIp, bool $isRateLimited): string
+    {
+        return sprintf(
+            'Admin login %s for %s from IP %s',
+            $isRateLimited ? 'blocked after too many failures' : 'failed',
+            AdminAuth::isValidUsername($username) ? '"' . AdminAuth::normalizeUsername($username) . '"' : 'an invalid username',
+            filter_var($clientIp, FILTER_VALIDATE_IP) !== false ? $clientIp : 'unknown',
+        );
     }
 
     /** @param array<string, int> $buckets from loginRateLimitBuckets() */

@@ -25,4 +25,10 @@ final class Log
     {
         error_log($context . ': ' . strtok($error->getMessage(), "\n"));
     }
+
+    /** An event kept for audit, such as a refused login, in the same log as error(). Always one line, so no part of it can pose as another entry. */
+    public static function audit(string $message): void
+    {
+        error_log(str_replace(["\r", "\n"], ' ', $message));
+    }
 }

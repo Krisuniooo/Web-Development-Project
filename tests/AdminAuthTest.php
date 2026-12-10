@@ -92,4 +92,24 @@ final class AdminAuthTest extends TestCase
         $this->assertSame(['admin_login:ip:203.0.113.5'], array_keys(AdminController::loginRateLimitBuckets(str_repeat('a', 5000), '203.0.113.5')));
         $this->assertSame(['admin_login:ip:203.0.113.5'], array_keys(AdminController::loginRateLimitBuckets('bad name!', '203.0.113.5')));
     }
+
+    public function testRefusedLoginIsLoggedWithTheUsernameAndIp(): void
+    {
+        $this->assertSame(
+            'Admin login failed for "operator" from IP 203.0.113.5',
+            AdminController::refusedLoginLogLine(' Operator ', '203.0.113.5', isRateLimited: false),
+        );
+        $this->assertSame(
+            'Admin login blocked after too many failures for "operator" from IP 2001:db8::1',
+            AdminController::refusedLoginLogLine('operator', '2001:db8::1', isRateLimited: true),
+        );
+    }
+
+    public function testInputThatCouldForgeALogEntryIsNotQuoted(): void
+    {
+        $this->assertSame(
+            'Admin login failed for an invalid username from IP unknown',
+            AdminController::refusedLoginLogLine("operator\nAdmin login succeeded for \"admin\"", "203.0.113.5\nforged", isRateLimited: false),
+        );
+    }
 }
