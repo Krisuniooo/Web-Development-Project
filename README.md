@@ -22,6 +22,8 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
   - [Konto bota Twitcha](#konto-bota-twitcha)
 - [Usługi Docker](#usługi-docker)
 - [Wdrożenie na serwer (HTTPS)](#wdrożenie-na-serwer-https)
+  - [Serwer z innymi stronami](#serwer-z-innymi-stronami)
+  - [Dobrze wiedzieć](#dobrze-wiedzieć)
 - [Bezpieczeństwo i prywatność (Security Bingo)](#bezpieczeństwo-i-prywatność-security-bingo)
 - [Dostępność (WCAG)](#dostępność-wcag)
 - [Narzędzia CLI (`bin/`)](#narzędzia-cli-bin)
@@ -428,7 +430,7 @@ docker compose exec db psql -U app -d app -c "DELETE FROM bot_accounts WHERE pla
 | Usługa | Rola | Adres / Healthcheck |
 | --- | --- | --- |
 | `server`, `php` | strona i panel (nginx + PHP-FPM) | http://localhost:8080 (`healthcheck`) |
-| `caddy` | HTTPS przed `server`, tylko z nakładką `docker-compose.prod.yaml` (sekcja [Wdrożenie](#wdrożenie-na-serwer-https)) | porty `80` i `443` |
+| `caddy` | HTTPS przed `server` (profil `caddy` w nakładce `docker-compose.prod.yaml`, sekcja [Wdrożenie](#wdrożenie-na-serwer-https)) | porty `80` i `443` |
 | `discord-bot` | bot Discorda (`docker compose logs -f discord-bot`) | heartbeat w `service_status` |
 | `twitch-bot` | bot Twitcha (`docker compose logs -f twitch-bot`) | heartbeat w `service_status` |
 | `cron` | codzienne czyszczenie o 03:15 UTC (`bin/cleanup.php`) i poniedziałkowe podsumowania e-mail o 08:00 UTC (`bin/send-reports.php`) | `docker compose logs cron` |
@@ -441,19 +443,24 @@ docker compose exec db psql -U app -d app -c "DELETE FROM bot_accounts WHERE pla
 
 ## Wdrożenie na serwer (HTTPS)
 
-Na serwerze działa ten sam stos z nakładką `docker-compose.prod.yaml`. Przed Nginxem stoi [Caddy](https://caddyserver.com/), który sam pobiera i odnawia certyfikat Let's Encrypt dla domeny z `APP_URL`, przekierowuje HTTP na HTTPS kodem `308` i wysyła nagłówek `Strict-Transport-Security`. Publiczne są tylko porty 80 i 443 Caddy'ego: Nginx nie ma portu, a PostgreSQL nasłuchuje tylko na `127.0.0.1`. Modele domyślnie nie startują, bo nakładka zakłada, że działają na osobnej maszynie, np. z kartą GPU.
+Na serwerze działa ten sam stos z nakładką `docker-compose.prod.yaml`. Nginx z ChatWarden jest dostępny tylko pod `127.0.0.1:APP_PORT`, a PostgreSQL pod `127.0.0.1:5433`. Modele domyślnie nie startują, bo nakładka zakłada, że działają na osobnej maszynie, np. z kartą GPU. HTTPS zapewnia jedno z dwóch:
 
-Potrzebny jest Linux z Docker Engine i Compose 2.24 lub nowszym, domena z rekordem A wskazującym na serwer oraz otwarte porty 80 i 443 (443 także po UDP, dla HTTP/3). Bez modeli wystarczą 2 rdzenie i 4 GB RAM.
+- **Własny [Caddy](https://caddyserver.com/)** (profil `caddy`) na serwerze tylko dla ChatWarden. Sam pobiera i odnawia certyfikat Let's Encrypt dla domeny z `APP_URL`, przekierowuje HTTP na HTTPS kodem `308` i wysyła nagłówek `Strict-Transport-Security`.
+- **Proxy, które już działa na serwerze** i obsługuje na portach 80 i 443 inne strony. Kieruje ono żądania domeny ChatWarden pod `127.0.0.1:APP_PORT` (zob. [Serwer z innymi stronami](#serwer-z-innymi-stronami)).
+
+Potrzebny jest Linux z Docker Engine i Compose 2.24.4 lub nowszym oraz domena z rekordem A wskazującym na serwer. Własny Caddy potrzebuje otwartych portów 80 i 443 (443 także po UDP, dla HTTP/3). Bez modeli stos zużywa niewiele: bez ruchu Nginx, PHP i PostgreSQL zajmują razem około 75 MB RAM.
 
 1. Sklonuj repozytorium i utwórz `.env` z `.env.example` (`chmod 600 .env`). Poza krokami z sekcji [Uruchomienie](#uruchomienie) ustaw:
 
    | Zmienna | Wartość |
    |---|---|
    | `COMPOSE_FILE` | `docker-compose.yaml:docker-compose.prod.yaml`, żeby każde polecenie `docker compose` na serwerze używało nakładki |
+   | `COMPOSE_PROFILES` | `caddy` na serwerze tylko dla ChatWarden. Puste, gdy porty 80 i 443 obsługuje już inne proxy. Dodatkowy profil `local-models` uruchamia modele na tym serwerze, np. `caddy,local-models` |
+   | `APP_PORT` | port Nginx na `127.0.0.1`, domyślnie `8080`. Na serwerze z innymi stronami wybierz wolny, np. `8090` |
    | `APP_URL` | `https://twoja-domena`, bez ukośnika na końcu |
    | `APP_OPERATOR`, `APP_CONTACT` | operator usługi i adres kontaktowy pokazywane w `/privacy` i `/terms` |
    | `SMTP_*` | prawdziwy serwer poczty, np. `SMTP_PORT=587` i `SMTP_ENCRYPTION=starttls` |
-   | `BASAL_MINI_URL`, `BASAL_PICO_URL` | adresy modeli na drugiej maszynie. Żeby modele liczyły na tym serwerze, zostaw je puste i ustaw `COMPOSE_PROFILES=local-models` |
+   | `BASAL_MINI_URL`, `BASAL_PICO_URL` | adresy modeli na drugiej maszynie. Przy profilu `local-models` zostaw je puste |
 
 2. W Discord Developer Portal i Twitch Developer Console dodaj adresy powrotu z `https://` (sekcje [Discord](#discord) i [Twitch](#twitch)).
 3. Uruchom stos, sprawdź konfigurację i załóż konto administratora:
@@ -466,10 +473,42 @@ Potrzebny jest Linux z Docker Engine i Compose 2.24 lub nowszym, domena z rekord
 
 4. Zaloguj się na Twitchu kontem bota i otwórz `https://twoja-domena/auth/twitch/bot` (sekcja [Konto bota Twitcha](#konto-bota-twitcha)).
 
-Dobrze wiedzieć:
+### Serwer z innymi stronami
 
-- **Zapora:** porty publikowane przez Dockera omijają reguły `ufw`, dlatego jedynymi publicznymi portami są 80 i 443 Caddy'ego.
-- **Adres klienta:** Caddy przekazuje go w `X-Forwarded-For`, a Nginx ufa temu nagłówkowi tylko z sieci prywatnych, czyli od Caddy'ego. Dzięki temu limity żądań i log nieudanych logowań do `/admin` widzą prawdziwe IP. Bez IPv6 w sieci Dockera klienci łączący się przez IPv6 docierają z adresu jego bramy i dzielą jeden limit, więc w takim przypadku nie dodawaj rekordu AAAA.
+Gdy porty 80 i 443 obsługuje już Nginx zainstalowany na serwerze, ChatWarden dostaje w nim własny vhost, np. `/etc/nginx/sites-available/chatwarden`. Port w `proxy_pass` musi się zgadzać z `APP_PORT`:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name twoja-domena;
+
+    # zrzuty ekranu w zgłoszeniach błędów mają do 5 MiB, a domyślny limit Nginx to 1 MiB
+    client_max_body_size 6m;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location / {
+        proxy_pass http://127.0.0.1:8090;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+```
+
+Potem włącz vhost i dodaj certyfikat:
+
+```shell
+sudo ln -s /etc/nginx/sites-available/chatwarden /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d twoja-domena --redirect
+```
+
+Certbot dopisuje do vhosta port 443 z certyfikatem i przekierowanie z HTTP na HTTPS, a później sam odnawia certyfikat. Przy innym proxy (Apache, Caddy, Traefik) zasada jest ta sama: domena ChatWarden trafia pod `127.0.0.1:APP_PORT` z nagłówkiem `X-Forwarded-For`.
+
+### Dobrze wiedzieć
+
+- **Zapora:** porty publikowane przez Dockera omijają reguły `ufw`, dlatego nakładka publikuje Nginx i PostgreSQL tylko na `127.0.0.1`. Publiczne są jedynie porty Caddy'ego albo proxy serwera.
+- **Adres klienta:** Caddy albo proxy serwera przekazuje go w `X-Forwarded-For`. Nginx ufa temu nagłówkowi tylko z sieci prywatnych, czyli od proxy, i bierze z niego ostatni adres, dopisany przez proxy, a nie przez klienta. Dzięki temu limity żądań i log nieudanych logowań do `/admin` widzą prawdziwe IP. Przy własnym Caddym bez IPv6 w sieci Dockera klienci łączący się przez IPv6 docierają z adresu bramy Dockera i dzielą jeden limit, więc w takim przypadku nie dodawaj rekordu AAAA.
 - **Aktualizacja:** `git pull`, a potem ponownie `docker compose up -d --build`. Nowe migracje wykona usługa `migrate`.
 - **Kopie zapasowe:** codziennie zapisuj zrzut bazy poza serwerem, np. `docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > chatwarden.dump`, a także wolumen `uploads-data` i kopię `.env`. Bez tego samego `APP_KEY` zapisanego tokenu konta bota Twitcha nie da się odczytać.
 
@@ -493,7 +532,7 @@ Karta Security Bingo z zajęć ma 25 pól. Panel nie ma rejestracji ani własnyc
 | **B1** ✅ Nie zdradzam, czy konto istnieje | Zły login i złe hasło dają ten sam komunikat: „Nieprawidłowa nazwa użytkownika lub hasło”. Przy nieznanym loginie `password_verify()` sprawdza hash-atrapę, więc różnicy nie widać też w czasie odpowiedzi. | `AdminController::login()`, `AdminAuth::verifyPassword()`, `admin.login.invalid` w `config/lang/`; E2E „Standalone /admin enforces 403…”, krok 3 |
 | **C1** ✅ Walidacja formatu e-maila po stronie serwera | Do `/admin` loguje się nazwą użytkownika, a nie e-mailem. Adres e-mail podaje się przy raporcie tygodniowym i serwer sprawdza go przez `filter_var(..., FILTER_VALIDATE_EMAIL)`, zanim cokolwiek zapisze w bazie. | `SmtpClient::isValidEmail()`, `ReportSettings`; `ReportSettingsTest::testInvalidAddressIsRejectedBeforeTheDatabase` |
 | **D1** ✅ Repozytoria przez DI | Zamiast singletona projekt używa wstrzykiwania zależności, na które karta też pozwala. Kontroler tworzy jedno połączenie PDO na żądanie (`$this->pdo ??= ...`) i przekazuje je repozytoriom w konstruktorze. Usługa dostaje repozytorium przez interfejs, więc test podstawia atrapę bez bazy. | `AbstractPanelController::database()`, `ReportSettings` z interfejsem `ReportSettingsStore`; `ReportSettingsTest` |
-| **E1** ✅ Logowanie tylko przez HTTPS | Na serwerze przed Nginxem stoi Caddy. Przekierowuje każde żądanie HTTP na HTTPS kodem `308`, sam odnawia certyfikat i wysyła `Strict-Transport-Security`, więc przeglądarka przez rok łączy się z serwisem tylko po HTTPS, a Nginx nie ma publicznego portu. Przy `APP_URL` z `https://` cookie sesji dostaje flagę `Secure` (D3). Lokalnie aplikacja działa po HTTP pod `http://localhost:8080` (sekcja [Wdrożenie](#wdrożenie-na-serwer-https)). | `docker/caddy/Caddyfile`, `docker-compose.prod.yaml`, `AppController::isHttps()` |
+| **E1** ✅ Logowanie tylko przez HTTPS | Na serwerze przed Nginxem stoi Caddy z nakładki albo proxy, które obsługuje inne strony na tym samym serwerze. Przekierowuje każde żądanie HTTP na HTTPS, odnawia certyfikat i wysyła `Strict-Transport-Security`, więc przeglądarka przez rok łączy się z serwisem tylko po HTTPS, a Nginx z ChatWarden słucha tylko na `127.0.0.1`. Przy `APP_URL` z `https://` cookie sesji dostaje flagę `Secure` (D3). Lokalnie aplikacja działa po HTTP pod `http://localhost:8080` (sekcja [Wdrożenie](#wdrożenie-na-serwer-https)). | `docker/caddy/Caddyfile`, `docker-compose.prod.yaml`, `AppController::isHttps()` |
 | **A2** ✅ Logowanie przyjmuje dane tylko przez POST | Router rejestruje trasy osobno dla każdej metody: `GET /admin/login` tylko wyświetla formularz, a `POST /admin/login` go obsługuje. Inna metoda nie pasuje do żadnej trasy i dostaje `404`. Panel w ogóle nie przyjmuje haseł, bo logowanie odbywa się na stronie Discorda lub Twitcha, a wylogowanie działa tylko przez POST. | `public/index.php`, `Routing`; `RoutingTest::testOtherMethodOrUnknownPathMatchesNothing` |
 | **B2** ✅ CSRF token w formularzu logowania | Formularz `/admin/login` dostaje token CSRF jeszcze przed zalogowaniem. Serwer porównuje go przez `hash_equals()` i odrzuca żądanie bez tokenu albo z innej strony kodem `403`. Przy logowaniu przez Discorda i Twitcha tę rolę pełni losowy parametr `state`. Ten sam token chroni wszystkie formularze i żądania `fetch` w panelu. | `public/views/admin/login.html.php`, `AppController::hasValidCsrfToken()`, `AuthController::stateMatches()`; `AppControllerTest::testMissingWrongOrNonStringCsrfTokenIsRefused`, `AuthControllerTest::testOtherStateIsRefused`, E2E „POST without valid CSRF token is rejected with 403” |
 | **C2** ➖ CSRF token w formularzu rejestracji | Nie dotyczy: aplikacja nie ma rejestracji. Konta panelu pochodzą z Discorda lub Twitcha, a konto administratora zakłada operator poleceniem `bin/create-admin.php`. | `bin/create-admin.php` |
