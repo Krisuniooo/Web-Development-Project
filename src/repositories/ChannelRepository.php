@@ -341,6 +341,38 @@ final class ChannelRepository
     }
 
     /**
+     * Saves the server as active and adds its first channel with its rules, all together or nothing: a server that is
+     * its own only chat (a Twitch channel) is connected from the panel, before the bot has a row for it. A server that
+     * already has its channel keeps it and is only made active again.
+     *
+     * @param array<string, array{level: string, action: string}> $rules by category
+     */
+    public function createFirstWithServer(
+        string $platform,
+        string $platformServerId,
+        string $serverName,
+        string $platformChannelId,
+        string $name,
+        string $model,
+        string $language,
+        array $rules,
+    ): void {
+        $this->pdo->beginTransaction();
+
+        try {
+            (new ServerRepository($this->pdo))->saveActive($platform, $platformServerId, $serverName);
+            $this->createFirst($platform, $platformServerId, $platformChannelId, $name, $model, $language, $rules);
+            $this->pdo->commit();
+        } catch (Throwable $error) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            throw $error;
+        }
+    }
+
+    /**
      * Adds a channel of a server with its rules in the given slot. Returns whether it added one.
      * The database turns it down when the slot or the channel is already taken.
      *

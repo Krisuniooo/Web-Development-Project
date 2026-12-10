@@ -24,7 +24,6 @@ use App\Service\ImageUpload;
 use App\Service\ModerationStats;
 use App\Service\ServerAccess;
 use RuntimeException;
-use Throwable;
 
 /**
  * The pages of the panel. Each action prepares what its own section shows and hands it to renderSection(),
@@ -184,29 +183,16 @@ final class PanelController extends AbstractPanelController
                 && in_array('pl', $this->modelLanguages($defaults['model']), true) ? 'pl' : 'en';
 
             try {
-                $pdo = $this->database();
-                $pdo->beginTransaction();
-
-                try {
-                    (new ServerRepository($pdo))->saveActive($user['platform'], $server['id'], $server['name']);
-                    (new ChannelRepository($pdo))->createFirst(
-                        $user['platform'],
-                        $server['id'],
-                        $server['id'],
-                        $server['name'],
-                        $defaults['model'],
-                        $language,
-                        $defaults['rules'],
-                    );
-                    $pdo->commit();
-                } catch (Throwable $error) {
-                    if ($pdo->inTransaction()) {
-                        $pdo->rollBack();
-                    }
-
-                    throw $error;
-                }
-
+                (new ChannelRepository($this->database()))->createFirstWithServer(
+                    $user['platform'],
+                    $server['id'],
+                    $server['name'],
+                    $server['id'],
+                    $server['name'],
+                    $defaults['model'],
+                    $language,
+                    $defaults['rules'],
+                );
                 $isConnected = true;
             } catch (RuntimeException $exception) {
                 Log::error('Panel could not connect a server', $exception);
