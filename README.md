@@ -21,6 +21,8 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
 
 ## Architektura
 
+### Kontenery i przepływ danych
+
 ```mermaid
 flowchart LR
     Browser["Przeglądarka (Panel PL/EN)"] --> Nginx["server (Nginx + CSP)"]
@@ -39,6 +41,62 @@ flowchart LR
     Cron["cron (03:15 czyszczenie · pn 08:00 raporty)"] --> DB
     Cron --> Mail
 ```
+
+### Warstwy kodu i kierunek zależności
+
+Strzałka `A --> B` znaczy „A używa B”. Między warstwami zależności idą w dół: od punktów wejścia przez kontrolery, boty i zadania cron do logiki, a z niej do repozytoriów i bazy. Gdy wystarcza zwykły odczyt lub zapis, warstwa obsługi żądań sięga do repozytoriów wprost.
+
+```mermaid
+flowchart TB
+    subgraph IN["Wejście"]
+        direction TB
+        HTTP["public/index.php<br/>żądania HTTP"]
+        CLI["bin/*.php<br/>procesy CLI"]
+    end
+
+    subgraph MID["Obsługa żądań i procesy"]
+        direction TB
+        subgraph WEB["WWW (MVC)"]
+            direction LR
+            Router["Routing<br/>metoda HTTP + wzorzec adresu"] --> Ctrl["Kontrolery App\Controller<br/>AppController: sesja, CSRF, Origin"] --> View["Widoki public/views<br/>HTML, $e() i $t()"]
+        end
+        Events["Boty<br/>DiscordGateway + DiscordEvents,<br/>TwitchEventSub + TwitchEvents"]
+        Jobs["Zadania cron i narzędzia<br/>cleanup, send-reports, migrate,<br/>create-admin, doctor, check-message,<br/>measure, export-feedback"]
+    end
+
+    subgraph LOGIC["Logika"]
+        direction TB
+        Svc["Usługi App\Service<br/>ServerAccess, AdminAuth, ImageUpload,<br/>ReportSettings, ModerationStats"]
+        Mod["Moderacja App\Moderation<br/>ModerationQueue, MessageClassifier,<br/>Moderator + Discord/TwitchModerator"]
+        Mail["Poczta App\Mail<br/>SmtpClient, WeeklyReport"]
+        Api["Klienci API platform<br/>DiscordClient, DiscordBotClient,<br/>TwitchClient, TwitchBotClient"]
+    end
+
+    subgraph DATA["Dane"]
+        direction LR
+        Repo["Repozytoria App\Repository<br/>jedyne miejsce z SQL"] --> Model["Modele App\Model<br/>Channel, ChannelRule, ModerationEvent,<br/>BugReport, AdminUser"]
+    end
+
+    PG[("PostgreSQL")]
+    Ext["Discord i Twitch API,<br/>basal-serve, SMTP"]
+
+    HTTP --> WEB
+    CLI --> Events
+    CLI --> Jobs
+    MID --> LOGIC
+    MID -->|"proste odczyty i zapisy"| DATA
+    LOGIC --> DATA
+    DATA -->|"PDO z App\Database,<br/>zapytania z parametrami"| PG
+    LOGIC --> Ext
+```
+
+- **Kontroler** przygotowuje dane i wybiera widok; nie zawiera SQL ani HTML. Widok dostaje gotowe dane i czyta co najwyżej stałe klas (np. statusy kanału), nigdy bazy.
+- **Repozytoria** to jedyne miejsce z zapytaniami SQL. Wyjątki to `Migrator`, który wykonuje pliki migracji, i blokady `pg_advisory_lock` w `bin/cleanup.php` oraz `bin/send-reports.php`. Repozytoria zwracają modele albo proste tablice.
+- **Moderacja** jest wspólna dla obu platform: `Moderator` decyduje, czy oznaczyć, usunąć czy wyciszyć, a `DiscordModerator` i `TwitchModerator` podają tylko, jak usunąć wiadomość i wyciszyć autora na swojej platformie.
+- **Usługa testowana bez bazy** dostaje repozytorium przez interfejs: `ReportSettings` zależy od `ReportSettingsStore`, który w aplikacji implementuje `ServerRepository`, a w testach atrapa.
+- **W obrębie warstwy logiki** moduły korzystają ze siebie nawzajem, np. `ReportSettings` wysyła link potwierdzający przez `App\Mail`, a `WeeklyReport` liczy statystyki przez `ModerationStats`.
+- **Transakcje** obejmujące kilka tabel prowadzą repozytoria, nie kontrolery: np. `ChannelRepository::createFirstWithServer()` zapisuje serwer, jego kanał i reguły kanału razem albo wcale.
+- **Wspólne klasy** `App\Config` (pliki z `config/`), `Lang`, `Log`, `Secrets` i `HealthCache` są dostępne dla każdej warstwy, więc nie mają strzałek.
 
 ## Baza danych (ERD)
 
