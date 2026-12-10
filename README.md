@@ -166,6 +166,13 @@ erDiagram
 
 `UK` oznacza unikalne pary kolumn: (`platform`, `platform_server_id`), (`server_id`, `slot`) i (`server_id`, `platform_channel_id`). Tabele `admin_users`, `bot_accounts`, `rate_limits`, `service_status` i `schema_migrations` nie mają kluczy obcych: konto administratora jest niezależne od platform, a pozostałe obsługują bota, limity żądań i migracje. Widoki `bug_report_overview` i `wrong_decision_events` łączą zgłoszenia i błędne decyzje z serwerem oraz kanałem na potrzeby konsoli `/admin`.
 
+**Akcje na referencjach.** Wszystkie klucze obce mają `ON DELETE CASCADE`, bo dane podrzędne nie mają znaczenia bez rodzica, a zostawione byłyby danymi o autorach wiadomości bez właściciela:
+
+- odłączenie kanału na Discordzie (`ChannelRepository::delete()`) jednym `DELETE` usuwa też jego reguły, dzienne liczniki i logi moderacji z nazwami autorów i treścią wiadomości;
+- `cron` usuwa serwer 30 dni po odejściu bota (`ServerRepository::deleteRemovedWithScreenshots()`), a razem z nim jego kanały (z ich danymi jak wyżej), wyjątki ról i zgłoszenia błędów. Ścieżki zrzutów ekranu, których baza sama nie skasuje, są odczytywane w tej samej transakcji, a `bin/cleanup.php` usuwa pliki z dysku dopiero po jej zatwierdzeniu.
+
+`RESTRICT` blokowałby te usunięcia, dopóki aplikacja nie posprząta ręcznie każdej tabeli. `SET NULL` nie pasuje, bo `channel_id` i `server_id` są `NOT NULL`: zdarzenie bez kanału nie należałoby do żadnego serwera, więc nikt nie mógłby go zobaczyć ani usunąć. `ON UPDATE` zostaje domyślne, bo klucze `servers.id` i `channels.id` są `GENERATED ALWAYS AS IDENTITY` i nigdy się nie zmieniają.
+
 ## Uruchomienie
 
 ```shell
