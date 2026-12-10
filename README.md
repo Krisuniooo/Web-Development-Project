@@ -4,6 +4,30 @@ Bot moderujący czat na **Discordzie** i **Twitchu** oraz dwujęzyczny (PL/EN) p
 
 Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MVC, korzysta z **PostgreSQL 18** i uruchamia się w **Docker Compose**.
 
+## Spis treści
+
+- [Najważniejsze funkcje](#najważniejsze-funkcje)
+- [Zrzuty ekranu](#zrzuty-ekranu)
+- [Architektura](#architektura)
+  - [Kontenery i przepływ danych](#kontenery-i-przepływ-danych)
+  - [Warstwy kodu i kierunek zależności](#warstwy-kodu-i-kierunek-zależności)
+- [Baza danych (ERD)](#baza-danych-erd)
+- [Uruchomienie](#uruchomienie)
+  - [Modele AI: CPU, NVIDIA GPU i macOS](#modele-ai-cpu-nvidia-gpu-i-macos-apple-silicon)
+- [Discord](#discord)
+- [Twitch](#twitch)
+  - [Konto bota Twitcha](#konto-bota-twitcha)
+- [Usługi Docker](#usługi-docker)
+- [Bezpieczeństwo i prywatność (Security Bingo)](#bezpieczeństwo-i-prywatność-security-bingo)
+- [Dostępność (WCAG)](#dostępność-wcag)
+- [Narzędzia CLI (`bin/`)](#narzędzia-cli-bin)
+  - [Diagnostyka konfiguracji i usług](#diagnostyka-konfiguracji-i-usług)
+  - [Migracje, eksport bazy i konto admina](#migracje-eksport-bazy-databasedumpsql-i-konto-admina)
+  - [Sprawdzenie jednej wiadomości i pomiar modeli](#sprawdzenie-jednej-wiadomości-i-pomiar-modeli)
+  - [Eksport błędnych decyzji do strojenia modelu](#eksport-błędnych-decyzji-do-strojenia-modelu)
+  - [Testy jednostkowe, E2E i CI](#testy-jednostkowe-e2e-i-ci)
+  - [Ręczne uruchomienie czyszczenia i wysyłki podsumowań (cron)](#ręczne-uruchomienie-czyszczenia-i-wysyłki-podsumowań-cron)
+
 ## Najważniejsze funkcje
 
 - **Moderacja na Discordzie i Twitchu:** cztery kategorie (`rasizm`, `nękanie`, `przekleństwa`, `spam i oszustwa`), cztery poziomy czułości (`wył.`, `luźno`, `średnio`, `surowo`) oraz trzy akcje (`oznacz`, `usuń`, `wycisz` na 1 min – 24 godz.). Wyłączone kategorie są pomijane przed zapytaniem do modelu, więc nie zwiększają czasu odpowiedzi.
@@ -18,6 +42,23 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
   - **Zgłoś błąd (przycisk w panelu bocznym):** okno modalne otwierane na bieżącej stronie z formularzem zgłoszenia (limit 5 zgłoszeń na serwer na 24 godziny w bazie) i opcjonalnym zrzutem ekranu (`PNG`/`JPG`/`WEBP`, do 5 MB, weryfikacja rozmiaru, rozszerzenia, realnego MIME przez `finfo` i wymiarów, ponowne kodowanie przez GD w celu usunięcia metadanych EXIF/GPS, losowa nazwa pliku poza `public/` oraz automatyczne usuwanie wpisów i plików po 90 dniach).
 - **Niezależny panel administracyjny (`/admin`):** osobne logowanie (`/admin/login`) oparte o bazę PostgreSQL (`admin_users` + Argon2id / `password_verify()` + `password_needs_rehash()`, limit żądań `POST /admin/login` w Nginx, bez powiązania z Discordem i Twitchem). Wszystkie chronione trasy (`/admin`, `/admin/bugs/*`) zwracają `403 Forbidden` dla zalogowanych użytkowników z `/app` i przekierowują gości na `/admin/login` (zalogowanie na `/admin/login` tworzy osobną sesję administratora). Konsola zawiera wyłącznie dwie zakładki oparte o widoki SQL: **Zgłoszenia błędów** (`bug_report_overview`, podgląd prywatnych zrzutów ekranu z `Cache-Control: no-store`, zmiana statusu `open`/`resolved`, usuwanie z potwierdzeniem) oraz **Błędne decyzje** (`wrong_decision_events`, przegląd pomyłek modeli z językiem zapisanym w chwili decyzji).
 - **Strony publiczne:** strona główna, `/help` (poradnik PL/EN), `/status` (żywy stan bazy, SMTP, botów i modeli), `/privacy` i `/terms`.
+
+## Zrzuty ekranu
+
+Zrzuty pochodzą ze stosu testowego E2E (`docker-compose.test.yaml`), do którego dodano syntetyczne zdarzenia z ostatnich 7 dni. Nie ma na nich prawdziwych serwerów, osób ani wiadomości. Panel jest w wersji polskiej, w ciemnym motywie, a Przegląd także w jasnym.
+
+![Strona główna: hasło, przyciski do panelu i animacja oka z wiadomościami, które bot przepuszcza lub blokuje](readme/screenshots/home.png)
+
+| | |
+|---|---|
+| **Przegląd:** stan bota i modelu, liczniki z 7 dni, wykresy akcji i złamanych zasad, autorzy, którzy najczęściej łamią zasady | **Przegląd w jasnym motywie** |
+| ![Przegląd w ciemnym motywie](readme/screenshots/overview.png) | ![Przegląd w jasnym motywie](readme/screenshots/overview-light.png) |
+| **Serwery:** wybór serwera po zalogowaniu przez Discorda lub Twitcha | **Kanały:** do dwóch kanałów z własnym językiem i modelem oraz wyjątki dla administratorów i ról |
+| ![Lista serwerów z serwerem Test Guild](readme/screenshots/servers.png) | ![Karty kanałów general i off-topic oraz karta wyjątków](readme/screenshots/channels.png) |
+| **Limity:** poziom i akcja dla każdej kategorii, eskalacja za powtórki i czas wyciszenia | **Logi:** decyzje bota z filtrami i oznaczeniem błędnych decyzji |
+| ![Limity kanałów general i off-topic](readme/screenshots/limits.png) | ![Lista zdarzeń moderacji od najnowszych](readme/screenshots/logs.png) |
+| **Konsola administratora (`/admin`):** zgłoszenia błędów i błędne decyzje modeli | |
+| ![Konsola administratora z trzema zgłoszeniami błędów](readme/screenshots/admin.png) | |
 
 ## Architektura
 
