@@ -393,6 +393,34 @@ Poza kartą projekt ma też:
 
 Po zmianie `nginx.conf` albo `app.ini` przebuduj kontenery: `docker compose up --build -d`.
 
+## Dostępność (WCAG)
+
+Raport z narzędzia **Lighthouse 13.5.0** (Chrome DevTools, kategoria Accessibility, tryb Desktop) z **10 grudnia 2026 r.** Strony sprawdzono w obu motywach na stosie testowym E2E (`docker-compose.test.yaml`), więc raporty zawierają wyłącznie dane syntetyczne. Pełne raporty HTML, do otwarcia w przeglądarce, są w [`readme/wcag/10-12-2026/`](readme/wcag/10-12-2026/).
+
+![Wynik 100 w kategorii Accessibility dla strony Limity](readme/wcag/10-12-2026/lighthouse_accessibility_audit_limits.png)
+
+| Widok | Adres | Ciemny motyw | Jasny motyw |
+|---|---|---|---|
+| Strona główna | `/` | 100 | 100 |
+| Serwery | `/app/servers` | 96 → 100 | 100 |
+| Przegląd | `/app` | 100 | 100 |
+| Kanały | `/app/channels` | 100 | 100 |
+| Limity | `/app/limits` | 96 → 100 | 100 |
+| Logi | `/app/logs` | 100 | 100 |
+| Konsola administratora | `/admin` | 100 | 100 |
+
+Wynik 100 oznacza, że przechodzą wszystkie automatyczne testy Lighthouse, m.in. etykiety formularzy, teksty alternatywne obrazów, nazwy przycisków i linków, atrybut `lang` oraz kontrast. Lighthouse sprawdza tylko widoczny stan strony, więc dla stanów, których raport nie złapał, kontrast zmierzono też w przeglądarce.
+
+Naprawione problemy (wszystkie dotyczyły kontrastu, który WCAG 1.4.3 wymaga na poziomie co najmniej 4,5:1):
+
+- **Limity (96):** opcje, które w danej chwili nic nie zmieniają, np. akcja przy regule „Bez nadzoru”, były przyciemnione przez `opacity: 0.45` i miały kontrast od 2,2 do 3,9:1. Teraz zamiast przezroczystości mają przerywaną ramkę, wyciszone etykiety i szare zaznaczenie, a kontrast wynosi co najmniej 4,5:1.
+- **Serwery (96):** przed wyborem serwera linki w panelu bocznym są zablokowane i miały kolor `--color-disabled` (2,9:1). Teraz mają `--color-muted` (6,0:1). Końcowy raport tej strony powstał już po wyborze serwera, więc tę poprawkę potwierdza pomiar w przeglądarce.
+- **Jasny motyw:** zielony i czerwony były zbyt jasne. Pigułki stanu miały kontrast 4,0:1, napis „Moderowany” 3,9:1, a komunikat błędu i czerwone przyciski 4,3:1. Problem wykrył pomiar w przeglądarce jeszcze przed audytem jasnego motywu. Kolory zmieniono na `#0A7A54` i `#CC2240`.
+- **Konsola `/admin` (ciemny motyw):** biały tekst na fioletowym tle przycisku logowania i liczników zakładek miał kontrast 2,5:1. Teraz jest ciemny.
+- **Strona główna:** nazwy niedostępnych modeli zmieniono z `--color-disabled` na `--color-muted`. Ozdobne numery kroków dostały `aria-hidden="true"`, bo kolejność podaje już lista `<ol>`.
+
+Raporty HTML zawierają przeglądarkę raportów Lighthouse, © Google LLC / The Lighthouse Authors, na licencji [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
 ## Narzędzia CLI (`bin/`)
 
 ### Diagnostyka konfiguracji i usług
