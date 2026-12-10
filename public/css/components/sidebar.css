@@ -112,14 +112,14 @@
   color: var(--color-accent-strong);
   font-weight: 600;
 }
-/* waits until a server is chosen on the servers tab */
+/* waits until a server is chosen on the servers tab; muted rather than disabled grey, so its name stays readable at 4.5:1 */
 .sidebar-nav--link.is-locked {
-  color: var(--color-disabled);
+  color: var(--color-muted);
   cursor: not-allowed;
 }
 .sidebar-nav--link.is-locked:hover {
   background: none;
-  color: var(--color-disabled);
+  color: var(--color-muted);
 }
 .sidebar-nav--icon {
   width: 1.25em;

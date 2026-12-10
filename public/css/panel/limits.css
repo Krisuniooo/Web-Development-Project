@@ -107,9 +107,9 @@
   min-width: 0;
   padding: 3px;
   border: 1px solid var(--color-border);
+  border-style: var(--limits-choices-border, solid);
   border-radius: var(--radius-pill);
   background: var(--color-background);
-  transition: opacity 0.2s;
 }
 
 .limits-choice {
@@ -136,7 +136,7 @@
   min-height: 2rem;
   padding: 0.25rem 0.5rem;
   border-radius: var(--radius-pill);
-  color: var(--color-text-secondary);
+  color: var(--limits-choice-color, var(--color-text-secondary));
   font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.2;
@@ -149,32 +149,27 @@
   color: var(--color-text);
 }
 .limits-choice input:checked + span {
-  background: var(--color-accent);
-  color: var(--color-background);
+  background: var(--limits-chosen-background, var(--color-accent));
+  color: var(--limits-chosen-color, var(--color-background));
 }
 /* off is not a level (or escalation is off): chosen, it stays quiet */
 .limits-choice input[value="off"]:checked + span,
 .limits-choice input[value="0"]:checked + span {
-  background: var(--color-surface-raised);
-  color: var(--color-text);
+  background: var(--limits-chosen-background, var(--color-surface-raised));
+  color: var(--limits-chosen-color, var(--color-text));
 }
 /* the harsher the action, the warmer its colour, so a channel set to punish stands out at a glance */
 .limits-choice input[value="delete"]:checked + span {
-  background: color-mix(in srgb, #f59e0b 82%, var(--color-danger));
-  color: #0D0F1C;
+  background: var(--limits-chosen-background, color-mix(in srgb, #f59e0b 82%, var(--color-danger)));
+  color: var(--limits-chosen-color, #0D0F1C);
 }
 .limits-choice input[value="timeout"]:checked + span {
-  background: var(--color-danger);
-  color: var(--color-background);
+  background: var(--limits-chosen-background, var(--color-danger));
+  color: var(--limits-chosen-color, var(--color-background));
 }
 .limits-choice input:focus-visible + span {
   outline: var(--focus-ring);
   outline-offset: 2px;
-}
-
-/* with the rule off, its action does nothing, so it steps back */
-.limits-rule:has(.is-level input[value="off"]:checked) .is-action {
-  opacity: 0.45;
 }
 
 /* recessed sub-panel separating repeat-offender escalation & timeout from the 3 category rules */
@@ -209,7 +204,6 @@
   gap: var(--space-1);
   padding-top: var(--space-2);
   border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
-  transition: opacity 0.2s;
 }
 .limits-group--title + .limits-setting {
   padding-top: 0;
@@ -220,17 +214,24 @@
   color: var(--color-muted);
   font-size: var(--font-size-xs);
 }
-/* counting window steps back while repeat-offender escalation is off */
-.panel-card--body:has(.is-escalation input[value="0"]:checked) .limits-window {
-  opacity: 0.45;
-}
-/* timeout duration steps back unless an active rule uses timeout, or escalation is on for an active delete rule */
+/* Choices that do nothing yet step back: the action of a rule that is off, the counting window while
+   repeat-offender escalation is off, and the timeout duration unless an active rule uses timeout or escalation
+   is on for an active delete rule. A dashed frame, muted labels and a grey pick show it instead of fading out,
+   which would drop their text below the 4.5:1 contrast WCAG asks for. */
+.limits-rule:has(.is-level input[value="off"]:checked) .is-action,
+.panel-card--body:has(.is-escalation input[value="0"]:checked) .limits-window,
 .limits-timeout {
-  opacity: 0.45;
+  --limits-choices-border: dashed;
+  --limits-choice-color: var(--color-muted);
+  --limits-chosen-background: var(--color-surface-raised);
+  --limits-chosen-color: var(--color-text-secondary);
 }
 .limits-rule:has(.is-level input:not([value="off"]):checked):has(.is-action input[value="timeout"]:checked) ~ .limits-escalation-box .limits-timeout,
 .limits-rule:has(.is-level input:not([value="off"]):checked):has(.is-action input[value="delete"]:checked) ~ .limits-escalation-box:has(.is-escalation input:not([value="0"]):checked) .limits-timeout {
-  opacity: 1;
+  --limits-choices-border: initial;
+  --limits-choice-color: initial;
+  --limits-chosen-background: initial;
+  --limits-chosen-color: initial;
 }
 
 .limits-footer {
