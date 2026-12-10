@@ -1,13 +1,17 @@
-# Production overlay for the VPS. Run with:
+# Production overlay for the server. Run with:
 #   docker compose -f docker-compose.yaml -f docker-compose.prod.yaml up -d --build
 #
-# Caddy serves the site at APP_URL (https://domain) over HTTPS: it gets and renews a Let's Encrypt certificate and
-# redirects HTTP to HTTPS. Only Caddy's ports 80 and 443 are published; the models run on another machine, which
-# BASAL_MINI_URL and BASAL_PICO_URL in .env point to. To run them on this machine's CPU instead, add
-# --profile local-models and leave both variables unset.
+# HTTPS comes from one of two places:
+# - on a server of its own, from Caddy (profile caddy): it gets and renews a Let's Encrypt certificate for APP_URL
+#   (https://domain) and redirects HTTP to HTTPS;
+# - on a server where a proxy already holds ports 80 and 443 for other sites, from that proxy: without the profile
+#   it sends the domain's requests to 127.0.0.1:APP_PORT.
+# The models run on another machine, which BASAL_MINI_URL and BASAL_PICO_URL in .env point to. To run them on this
+# machine's CPU instead, add the profile local-models and leave both variables unset.
 services:
   caddy:
     image: caddy:2-alpine
+    profiles: ["caddy"]
     ports:
       - "80:80"
       - "443:443"
@@ -27,9 +31,11 @@ services:
     networks:
       - pg-network
 
-  # Nginx is reached only through Caddy. A published port would bypass the firewall, since Docker writes its own rules.
+  # Nginx only for this machine: a proxy on it reaches 127.0.0.1, the internet does not. A port on every address
+  # would bypass the firewall, since Docker writes its own rules.
   server:
-    ports: !reset []
+    ports: !override
+      - "127.0.0.1:${APP_PORT:-8080}:80"
 
   # The bots keep on-failure: a reboot stops them with a non-zero code, so Docker starts them again, while a bot that
   # stopped on purpose (exit code 0, e.g. Discord refused its token) stays down. Started every minute, it would
