@@ -8,12 +8,15 @@ Aplikacja jest napisana w **PHP 8.3** bez frameworka, z własnym routingiem i MV
 
 - [Najważniejsze funkcje](#najważniejsze-funkcje)
 - [Zrzuty ekranu](#zrzuty-ekranu)
+- [Przepływ aplikacji](#przepływ-aplikacji)
 - [Architektura](#architektura)
   - [Kontenery i przepływ danych](#kontenery-i-przepływ-danych)
   - [Warstwy kodu i kierunek zależności](#warstwy-kodu-i-kierunek-zależności)
 - [Baza danych (ERD)](#baza-danych-erd)
+- [Wymagania](#wymagania)
 - [Uruchomienie](#uruchomienie)
   - [Modele AI: CPU, NVIDIA GPU i macOS](#modele-ai-cpu-nvidia-gpu-i-macos-apple-silicon)
+- [Dane demonstracyjne](#dane-demonstracyjne)
 - [Discord](#discord)
 - [Twitch](#twitch)
   - [Konto bota Twitcha](#konto-bota-twitcha)
@@ -59,6 +62,20 @@ Zrzuty pochodzą ze stosu testowego E2E (`docker-compose.test.yaml`), do któreg
 | ![Limity kanałów general i off-topic](readme/screenshots/limits.png) | ![Lista zdarzeń moderacji od najnowszych](readme/screenshots/logs.png) |
 | **Konsola administratora (`/admin`):** zgłoszenia błędów i błędne decyzje modeli | |
 | ![Konsola administratora z trzema zgłoszeniami błędów](readme/screenshots/admin.png) | |
+
+## Przepływ aplikacji
+
+Główny proces od pierwszej wizyty do decyzji bota:
+
+1. **Logowanie:** na stronie głównej użytkownik klika **Otwórz panel** i na `/login` wybiera Discorda albo Twitcha. Logowanie odbywa się przez OAuth platformy, więc ChatWarden nie przechowuje haseł użytkowników.
+2. **Wybór serwera** (`/app/servers`): panel pokazuje tylko serwery Discorda, którymi użytkownik może zarządzać (właściciel, rola z uprawnieniem Administrator albo Manage Server), a na Twitchu jego kanał i kanały, które moderuje. Na Discordzie bota zaprasza się linkiem z panelu, a na Twitchu właściciel kanału klika **Podłącz** i konto bota zostaje moderatorem.
+3. **Kanały** (`/app/channels`): na serwerze Discorda użytkownik wybiera do dwóch kanałów, a na Twitchu moderowany jest czat kanału. Każdy kanał ma własny język i model: `Basal-mini` rozumie polski i angielski, a szybszy `Basal-pico` tylko angielski. Na tej samej stronie ustawia się wyjątki dla administratorów i wybranych ról.
+4. **Limity** (`/app/limits`): dla każdej kategorii użytkownik wybiera poziom (`wył.`, `luźno`, `średnio`, `surowo`) i akcję (`oznacz`, `usuń`, `wycisz`), a do tego eskalację za powtórki i czas wyciszenia. Okno **Sprawdź wiadomość** pozwala sprawdzić dowolny tekst bez wysyłania go na czat.
+5. **Moderacja:** bot (`discord-bot` przez Gateway, `twitch-bot` przez EventSub) odbiera wiadomość z podłączonego kanału, pomija autorów z wyjątków i dodaje wiadomość do kolejki. Model ocenia ją tylko w kategoriach włączonych na tym kanale. Gdy wynik przekracza próg wybranego poziomu z `config/moderation.php`, bot oznacza wiadomość, usuwa ją albo wycisza autora. Po kilku usunięciach tego samego autora w oknie zliczania usunięcie zamienia się w wyciszenie. Każda decyzja trafia do tabeli `moderation_events`.
+6. **Kontrola:** **Przegląd** (`/app`) pokazuje stan bota i modelu, liczniki i wykresy, a **Logi** (`/app/logs`) pokazują każdą decyzję. Pomyłkę modelu można oznaczyć jako **Błędną decyzję**: nie liczy się wtedy do eskalacji ani rankingu, a `bin/export-feedback.php` eksportuje ją do strojenia modeli.
+7. **Raport e-mail:** po potwierdzeniu adresu linkiem z wiadomości usługa `cron` wysyła w każdy poniedziałek podsumowanie tygodnia.
+8. **Zgłoszenia błędów:** przycisk **Zgłoś błąd** w panelu wysyła opis z opcjonalnym zrzutem ekranu. Operator przegląda zgłoszenia i błędne decyzje w osobnej konsoli `/admin`, do której loguje się hasłem.
+9. **Retencja:** codzienne czyszczenie usuwa ze zdarzeń treść wiadomości i autora po 30 dniach, a serwer, z którego bot odszedł, kasuje 30 dni po odejściu.
 
 ## Architektura
 
@@ -272,6 +289,17 @@ erDiagram
 
 `RESTRICT` blokowałby te usunięcia, dopóki aplikacja nie posprząta ręcznie każdej tabeli. `SET NULL` nie pasuje, bo `channel_id` i `server_id` są `NOT NULL`: zdarzenie bez kanału nie należałoby do żadnego serwera, więc nikt nie mógłby go zobaczyć ani usunąć. `ON UPDATE` zostaje domyślne, bo klucze `servers.id` i `channels.id` są `GENERATED ALWAYS AS IDENTITY` i nigdy się nie zmieniają.
 
+## Wymagania
+
+- **Docker z Compose v2** (polecenie `docker compose`): Docker Desktop na Windowsie (z WSL2) i macOS albo Docker Engine na Linuksie. PHP 8.3, PostgreSQL 18 i modele działają w kontenerach, więc nic więcej nie trzeba instalować.
+- **Procesor i pamięć:** modele liczą domyślnie na CPU. Na 6 rdzeniach `Basal-pico` sprawdza około 46 wiadomości na minutę (1,3 s na wiadomość) i zajmuje 1,6 GB RAM, a `Basal-mini` około 22 na minutę (2,7 s) i zajmuje 2,5 GB RAM. Oba modele naraz to około 4 GB, dlatego zalecane są co najmniej 4 rdzenie i 8 GB RAM dla całego stosu. Na Windowsie i macOS tyle pamięci trzeba przydzielić Dockerowi.
+- **Dysk i internet:** przy pierwszym starcie kontenery modeli pobierają z Hugging Face pliki GGUF o łącznym rozmiarze 2,4 GB (mini 1,7 GB, pico 0,8 GB). W trybie CPU zalecane jest co najmniej 10 GB wolnego miejsca. Nakładka GPU buduje obraz z CUDA o rozmiarze około 12 GB, wspólny dla obu modeli, więc wymaga około 20 GB.
+- **Opcjonalnie karta NVIDIA:** z co najmniej 2,5 GB wolnej pamięci VRAM dla `Basal-mini` i 1 GB dla `Basal-pico`, przez Docker Desktop z WSL2 albo NVIDIA Container Toolkit (szczegóły w sekcji [Modele AI](#modele-ai-cpu-nvidia-gpu-i-macos-apple-silicon)).
+- **Wolne porty:** `8080` dla aplikacji i `5433` dla PostgreSQL. Można je zmienić zmiennymi `APP_PORT` i `POSTGRES_PORT`, a pełna lista usług jest w sekcji [Usługi Docker](#usługi-docker).
+- **Konta deweloperskie:** do logowania i działającego bota potrzebna jest aplikacja w Discord Developer Portal albo Twitch Developer Console (sekcje [Discord](#discord) i [Twitch](#twitch)). Panel można obejrzeć bez nich na stosie testowym (sekcja [Dane demonstracyjne](#dane-demonstracyjne)).
+- **SMTP** do raportów e-mail. Lokalnie wystarczy Mailpit z profilu `dev`.
+- **Do testów E2E:** Node.js 22 i Chrome albo Edge.
+
 ## Uruchomienie
 
 ```shell
@@ -337,6 +365,32 @@ BASAL_PICO_URL=http://host.docker.internal:8002
 ```shell
 docker compose up --build -d --scale basal-mini=0 --scale basal-pico=0
 ```
+
+## Dane demonstracyjne
+
+Repozytorium zawiera dwa zestawy danych demonstracyjnych. Oba są w pełni syntetyczne, bez prawdziwych serwerów, osób, haseł i tokenów.
+
+**`database/dump.sql`**: pełny schemat bazy z danymi demo, do odtworzenia na pustej bazie poleceniem z sekcji [Migracje, eksport bazy i konto admina](#migracje-eksport-bazy-databasedumpsql-i-konto-admina).
+
+| Dane | Zawartość |
+|---|---|
+| Serwer Discorda **Demo Community** | Kanał `#general` (polski, `Basal-mini`, wyciszenie na 10 min, eskalacja przy 3. usunięciu w ciągu godziny) i `#english-chat` (angielski, `Basal-pico`, wyciszenie na 5 min, eskalacja przy 2. usunięciu w ciągu 24 godz.), wyjątek dla jednej roli i potwierdzony adres raportu `demo-reports@example.com` |
+| Kanał Twitcha **DemoStreamer** | Czat po angielsku, `Basal-mini`, bez eskalacji |
+| Reguły | Na każdym kanale: rasizm średnio → wycisz, nękanie średnio → usuń, przekleństwa luźno → oznacz, spam i oszustwa średnio → usuń |
+| Zdarzenia moderacji | 6 decyzji z 6–7 grudnia 2026 r. na `#general`, w tym 2 oznaczone jako błędne decyzje, oraz dzienne liczniki sprawdzonych wiadomości |
+| Zgłoszenia błędów | 2, jedno otwarte i jedno rozwiązane |
+
+Dump nie zawiera kont administratora ani tokenów botów. Po założeniu konta poleceniem `bin/create-admin.php` konsola `/admin` pokazuje zgłoszenia błędów i błędne decyzje z dumpu. Serwery z dumpu mają wymyślone identyfikatory, więc nie pojawią się w panelu po zalogowaniu prawdziwym kontem Discorda czy Twitcha. Ich dane można przejrzeć w bazie, np. w pgAdmin.
+
+**Stos testowy E2E** pozwala przejść cały panel bez pliku `.env`, kont deweloperskich i prawdziwych modeli:
+
+```shell
+docker compose -p chatwarden-test -f docker-compose.test.yaml up -d --build --wait
+# panel: http://127.0.0.1:18080 (adres 127.0.0.1, nie localhost, bo na niego wskazuje APP_URL tego stosu)
+docker compose -p chatwarden-test -f docker-compose.test.yaml down -v   # usunięcie stosu razem z danymi
+```
+
+Atrapa `tests/e2e/fake-server.mjs` zastępuje Discorda, Twitcha, model i SMTP. Logowanie przez Discorda od razu loguje jako **Test Mod** z serwerem **Test Guild**, na którym kanał `#general` ma 3 przykładowe zdarzenia. Logowanie przez Twitcha loguje jako **TestStreamer**, który moderuje kanał **FriendStream**. Do konsoli `/admin` służy konto `admin` z hasłem `TestAdmin123!`. Dane przygotowuje `tests/e2e/seed.php`, a zrzuty ekranu powyżej pochodzą z tego stosu.
 
 ## Discord
 
