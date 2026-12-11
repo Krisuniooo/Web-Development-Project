@@ -399,16 +399,32 @@ Atrapa `tests/e2e/fake-server.mjs` zastępuje Discorda, Twitcha, model i SMTP. L
 
 ## Discord
 
-Logowanie do panelu i bot wymagają aplikacji w [Discord Developer Portal](https://discord.com/developers/applications). W `.env` uzupełnij:
+Logowanie do panelu i bot korzystają z jednej aplikacji w [Discord Developer Portal](https://discord.com/developers/applications) (**New Application**):
 
-- `DISCORD_CLIENT_ID` i `DISCORD_CLIENT_SECRET` — z zakładki OAuth2; dodaj adres powrotu `APP_URL/auth/discord/callback`.
-- `DISCORD_BOT_TOKEN` — z zakładki Bot (`Reset Token`); na tej samej stronie włącz **Message Content Intent**.
+1. **OAuth2:** skopiuj **Client ID** do `DISCORD_CLIENT_ID`, a sekret po **Reset Secret** do `DISCORD_CLIENT_SECRET`. W **Redirects** dodaj adres powrotu, czyli `APP_URL` z dopisanym `/auth/discord/callback`, i kliknij **Save Changes** na dole strony:
+   - lokalnie: `http://localhost:8080/auth/discord/callback`
+   - na serwerze: `https://twoja-domena/auth/discord/callback`
 
-Link zaproszenia w panelu prosi o uprawnienia `View Channel`, `Manage Messages` i `Moderate Members` (bez stałego bana). Jeśli bot straci któreś z nich na podłączonym kanale, zakładki **Przegląd** i **Kanały** wyświetlają ostrzeżenie z dokładną nazwą brakującego uprawnienia. Po zmianie `.env` uruchom ponownie: `docker compose up -d`.
+   Oba adresy mogą być na liście jednocześnie.
+2. **Bot:** skopiuj token po **Reset Token** do `DISCORD_BOT_TOKEN` i włącz **Message Content Intent**. **Public Bot** zostaw włączone, bo inaczej bota doda do serwera tylko właściciel aplikacji. **Requires OAuth2 Code Grant** zostaw wyłączone, bo link zaproszenia z panelu nie przechodzi przez pełne OAuth2. Zapisz zmiany.
+
+Adres powrotu musi się zgadzać z `APP_URL` znak w znak: ten sam protokół, ta sama domena (z `www` albo bez) i bez ukośnika na końcu. Komunikat Discorda „Nieprawidłowy parametr redirect_uri OAuth2” oznacza, że tego adresu nie ma na liście. Adres, który wysyła aplikacja, widać w parametrze `redirect_uri` w pasku adresu strony z błędem. Po zmianie `.env` uruchom `docker compose up -d`.
+
+Link zaproszenia w panelu prosi o uprawnienia `View Channel`, `Manage Messages` i `Moderate Members` (bez stałego bana). Jeśli bot straci któreś z nich na podłączonym kanale, zakładki **Przegląd** i **Kanały** wyświetlają ostrzeżenie z dokładną nazwą brakującego uprawnienia.
 
 ## Twitch
 
-Logowanie przez Twitcha wymaga aplikacji w [Twitch Developer Console](https://dev.twitch.tv/console/apps). W `.env` uzupełnij `TWITCH_CLIENT_ID` i `TWITCH_CLIENT_SECRET`, a w konsoli dodaj adres powrotu `APP_URL/auth/twitch/callback`.
+Logowanie przez Twitcha i bot Twitcha korzystają z jednej aplikacji w [Twitch Developer Console](https://dev.twitch.tv/console/apps) (**Register Your Application**; Twitch wymaga do tego włączonego uwierzytelniania dwuskładnikowego na koncie):
+
+1. **OAuth Redirect URLs:** dodaj `APP_URL` z dopisanym `/auth/twitch/callback`:
+   - lokalnie: `http://localhost:8080/auth/twitch/callback`
+   - na serwerze: `https://twoja-domena/auth/twitch/callback`
+
+   Ten jeden adres obsługuje logowanie, przycisk **Podłącz** i autoryzację konta bota. Twitch przyjmuje `http://` tylko dla `localhost`.
+2. **Client Type:** **Confidential**, bo aplikacja używa sekretu. Kategoria może być dowolna, np. Chat Bot.
+3. Po utworzeniu otwórz **Manage**: skopiuj **Client ID** do `TWITCH_CLIENT_ID`, a sekret po **New Secret** do `TWITCH_CLIENT_SECRET`.
+
+Adres powrotu musi się zgadzać z `APP_URL` tak samo jak na Discordzie. Po zmianie `.env` uruchom `docker compose up -d`.
 
 ### Konto bota Twitcha
 
@@ -462,7 +478,9 @@ Potrzebny jest Linux z Docker Engine i Compose 2.24.4 lub nowszym oraz domena z 
    | `SMTP_*` | prawdziwy serwer poczty, np. `SMTP_PORT=587` i `SMTP_ENCRYPTION=starttls` |
    | `BASAL_MINI_URL`, `BASAL_PICO_URL` | adresy modeli na drugiej maszynie. Przy profilu `local-models` zostaw je puste |
 
-2. W Discord Developer Portal i Twitch Developer Console dodaj adresy powrotu z `https://` (sekcje [Discord](#discord) i [Twitch](#twitch)).
+2. Dodaj adresy powrotu z domeną serwera (szczegóły w sekcjach [Discord](#discord) i [Twitch](#twitch)):
+   - Discord Developer Portal, OAuth2 → Redirects: `https://twoja-domena/auth/discord/callback`, potem **Save Changes**;
+   - Twitch Developer Console, OAuth Redirect URLs: `https://twoja-domena/auth/twitch/callback`.
 3. Uruchom stos, sprawdź konfigurację i załóż konto administratora:
 
    ```shell
