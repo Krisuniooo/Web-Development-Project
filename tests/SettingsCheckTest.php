@@ -57,6 +57,27 @@ final class SettingsCheckTest extends TestCase
         $this->assertSame(SettingsCheck::STATUS_FAIL, $this->find($withCreds, 'APP_URL')['status']);
     }
 
+    public function testPublicAppUrlWithoutProductionOverlayWarns(): void
+    {
+        $withoutOverlay = $this->validEnv(['APP_URL' => 'https://chatwarden.example.com']);
+        $item = $this->find($withoutOverlay, 'Compose overlay');
+        $this->assertSame(SettingsCheck::STATUS_WARN, $item['status']);
+        $this->assertSame(true, str_contains($item['message'], 'COMPOSE_FILE=docker-compose.yaml:docker-compose.prod.yaml'));
+
+        $withOverlay = $this->validEnv([
+            'APP_URL' => 'https://chatwarden.example.com',
+            'COMPOSE_FILE' => 'docker-compose.yaml:docker-compose.prod.yaml',
+        ]);
+        $this->assertSame(SettingsCheck::STATUS_OK, $this->find($withOverlay, 'Compose overlay')['status']);
+
+        // the local stack runs without the overlay, so it gets no line at all
+        $local = array_filter(
+            SettingsCheck::check($this->validEnv()),
+            static fn (array $item): bool => $item['name'] === 'Compose overlay',
+        );
+        $this->assertSame([], $local);
+    }
+
     public function testDiscordDetectsPublicKeySwapsMismatchedAppIdAndNeverLeaksSecrets(): void
     {
         $publicKey = str_repeat('ab', 32); // 64 hex chars

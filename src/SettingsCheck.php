@@ -35,6 +35,7 @@ final class SettingsCheck
         $results = [];
         self::checkDatabase($env, $results);
         self::checkAppUrl($env, $results);
+        self::checkComposeOverlay($env, $results);
         self::checkAppKey($env, $results);
         self::checkDiscord($env, $results);
         self::checkTwitch($env, $results);
@@ -53,7 +54,7 @@ final class SettingsCheck
         $keys = [
             'POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD',
             'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USERNAME', 'DB_PASSWORD',
-            'APP_URL', 'APP_KEY',
+            'APP_URL', 'APP_KEY', 'COMPOSE_FILE',
             'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_BOT_TOKEN',
             'TWITCH_CLIENT_ID', 'TWITCH_CLIENT_SECRET', 'TWITCH_BOT_LOGIN',
             'SMTP_HOST', 'SMTP_PORT', 'SMTP_FROM', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_ENCRYPTION',
@@ -177,6 +178,37 @@ final class SettingsCheck
         }
 
         $results[] = self::item(self::STATUS_OK, 'APP_URL', $url);
+    }
+
+    /**
+     * A public APP_URL needs docker-compose.prod.yaml, which keeps Nginx on 127.0.0.1 and the models off the server.
+     * Without it Nginx is published on every address, past the firewall, since Docker writes its own rules.
+     * The containers get COMPOSE_FILE from .env like every other variable.
+     *
+     * @param list<array{status: string, name: string, message: string}> $results
+     */
+    private static function checkComposeOverlay(array $env, array &$results): void
+    {
+        $parts = parse_url(self::value($env, 'APP_URL'));
+        $host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
+
+        // a local stack runs without the overlay, and a broken APP_URL has its own line
+        if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+            return;
+        }
+
+        if (str_contains(self::value($env, 'COMPOSE_FILE'), 'docker-compose.prod.yaml')) {
+            $results[] = self::item(self::STATUS_OK, 'Compose overlay', 'docker-compose.prod.yaml is in COMPOSE_FILE');
+            return;
+        }
+
+        $results[] = self::item(
+            self::STATUS_WARN,
+            'Compose overlay',
+            'APP_URL is public, but COMPOSE_FILE does not include docker-compose.prod.yaml: Nginx is published on every '
+                . 'address past the firewall and the models run on this server. Run docker compose down, add '
+                . 'COMPOSE_FILE=docker-compose.yaml:docker-compose.prod.yaml to .env, then docker compose up -d',
+        );
     }
 
     /** @param list<array{status: string, name: string, message: string}> $results */
