@@ -66,6 +66,15 @@ Zrzuty pochodzą ze stosu testowego E2E (`docker-compose.test.yaml`), do któreg
 | **Konsola administratora (`/admin`):** zgłoszenia błędów i błędne decyzje modeli | |
 | ![Konsola administratora z trzema zgłoszeniami błędów](readme/screenshots/admin.png) | |
 
+**Na telefonie** (390 × 844 px): menu panelu jest nad treścią, karty i przełączniki zajmują całą szerokość ekranu, a żaden widok nie przewija się w poziomie. Kanały, Limity i Logi są przewinięte do nagłówka strony.
+
+| | | |
+|---|---|---|
+| **Strona główna** | **Serwery** | **Przegląd** |
+| <img src="readme/screenshots/mobile-home.png" width="250" alt="Strona główna na telefonie: logo, hasło, przyciski do panelu i animacja oka"> | <img src="readme/screenshots/mobile-servers.png" width="250" alt="Lista serwerów na telefonie z menu panelu nad treścią"> | <img src="readme/screenshots/mobile-overview.png" width="250" alt="Przegląd na telefonie: stan bota i modelu"> |
+| **Kanały** | **Limity** | **Logi** |
+| <img src="readme/screenshots/mobile-channels.png" width="250" alt="Karty kanałów general i off-topic na telefonie"> | <img src="readme/screenshots/mobile-limits.png" width="250" alt="Poziomy i akcje dla kategorii na kanale general na telefonie"> | <img src="readme/screenshots/mobile-logs.png" width="250" alt="Filtry i lista zdarzeń moderacji na telefonie"> |
+
 ## Przepływ aplikacji
 
 Główny proces od pierwszej wizyty do decyzji bota:
